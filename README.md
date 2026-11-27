@@ -2,6 +2,8 @@
 
 Simulateur de planeur radiocommandé de pente et de thermique, directement dans le navigateur.
 
+**▶ Jouer en ligne : https://amoslecoq.github.io/pentesim/**   ·   **Version Windows : [PenteSim.exe](PenteSim.exe)**
+
 ## Ce qu'il propose
 
 - **Physique réaliste** : chaque morceau d'aile calcule sa portance, sa traînée et son décrochage (lacet inverse, dièdre, vrille, phugoïde…).
