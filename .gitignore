@@ -1,0 +1,12 @@
+# réglages locaux de l'éditeur / de Claude
+.claude/
+
+# fabrication de l'exe (tout est régénéré par exe/build.py)
+exe/.venv/
+exe/build/
+exe/dist/
+exe/web/
+exe/vendor/
+exe/build.log
+exe/*.spec
+__pycache__/

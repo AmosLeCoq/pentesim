@@ -1,0 +1,2299 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PenteSim RC</title>
+<meta name="description" content="Simulateur de planeur RC de pente et de thermique dans le navigateur : physique réaliste, radio USB ou manette, F3F, falaise au bord de mer, plaine et sandow.">
+<meta property="og:title" content="PenteSim RC — simulateur de planeur de pente">
+<meta property="og:description" content="Entraînez-vous au vol de pente et au thermique avec votre radiocommande branchée en USB : F3F, Le Fish, MicroMax, Bubble Surfer, modes de vol, trois terrains.">
+<meta property="og:type" content="website">
+<link rel="icon" href="favicon.ico">
+<style>
+:root{--panel:rgba(12,18,30,.55);--panel2:rgba(16,23,37,.94);--line:rgba(255,255,255,.11);--text:#eef3f8;--mute:#93a4b8;--acc:#ff7a1a;--acc2:#ffb066;--ok:#38d996;--bad:#ff5a5a;--blue:#5cbcff}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;background:#0b1220;color:var(--text);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+canvas{display:block}
+.hidden{display:none!important}
+#hud{position:fixed;inset:0;pointer-events:none;z-index:2}
+#hud>*{position:absolute}
+.glass{background:var(--panel);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid var(--line);border-radius:14px;box-shadow:0 8px 30px rgba(0,0,0,.22)}
+#tele{top:16px;left:16px;padding:10px 14px;min-width:178px;font-variant-numeric:tabular-nums}
+.t-row{display:flex;align-items:baseline;gap:8px;line-height:1.55}
+.t-row label{width:50px;font-size:11px;letter-spacing:.08em;color:var(--mute)}
+.t-row b{font-size:20px;font-weight:650;min-width:62px;text-align:right}
+.t-row small{color:var(--mute);font-size:11px}
+.vbar{height:6px;border-radius:3px;background:rgba(255,255,255,.09);position:relative;margin:3px 0 6px;overflow:hidden}
+.vbar div{position:absolute;top:0;bottom:0;left:50%;width:0}
+#wind{top:16px;right:16px;padding:10px 14px;text-align:center;min-width:120px;font-variant-numeric:tabular-nums}
+#windArrow{width:46px;height:46px;fill:var(--blue);display:block;margin:0 auto 2px}
+#wind .sub{font-size:11px;color:var(--mute);margin-top:2px}
+#task{top:16px;left:50%;transform:translateX(-50%);padding:8px 18px;text-align:center;min-width:220px;font-variant-numeric:tabular-nums}
+#taskTitle{font-size:11px;letter-spacing:.12em;color:var(--acc2);text-transform:uppercase}
+#taskVal{font-size:30px;font-weight:800;line-height:1.15}
+#taskSub{font-size:12px;color:var(--mute)}
+#sticks{bottom:18px;left:50%;transform:translateX(-50%);display:flex;gap:12px;align-items:flex-end}
+.gim{width:74px;height:74px;border-radius:12px;background:var(--panel);border:1px solid var(--line);position:relative;backdrop-filter:blur(8px)}
+.gim:before,.gim:after{content:"";position:absolute;background:rgba(255,255,255,.13)}
+.gim:before{left:50%;top:8px;bottom:8px;width:1px}
+.gim:after{top:50%;left:8px;right:8px;height:1px}
+.gim i{position:absolute;width:12px;height:12px;margin:-6px 0 0 -6px;border-radius:50%;background:var(--acc);left:50%;top:50%;box-shadow:0 0 10px var(--acc)}
+.crow{width:16px;height:74px;border-radius:8px;background:var(--panel);border:1px solid var(--line);position:relative;overflow:hidden}
+.crow i{position:absolute;left:0;right:0;top:0;height:0;background:var(--acc2)}
+.crowlbl{position:absolute;bottom:-16px;left:50%;transform:translateX(-50%);font-size:9px;color:var(--mute)}
+#msg{top:26%;left:50%;transform:translateX(-50%);text-align:center;text-shadow:0 2px 14px rgba(0,0,0,.55);width:90vw}
+#msgT{font-size:42px;font-weight:800;letter-spacing:.01em}
+#msgS{font-size:16px;color:#e6edf5;margin-top:6px}
+#keys{bottom:12px;right:16px;font-size:12px;color:rgba(255,255,255,.7);text-shadow:0 1px 4px rgba(0,0,0,.6)}
+#radar{bottom:40px;right:16px;width:210px;height:210px}
+#padTag{bottom:12px;left:16px;font-size:12px;color:rgba(255,255,255,.75);text-shadow:0 1px 4px rgba(0,0,0,.6)}
+#loading{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#0b1220;z-index:20;font-size:18px;color:var(--mute)}
+/* menu */
+#menu{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:radial-gradient(ellipse at center,rgba(6,10,18,.30),rgba(6,10,18,.78));z-index:10}
+.card{width:min(960px,calc(100vw - 32px));max-height:calc(100vh - 32px);display:flex;flex-direction:column;background:var(--panel2);border:1px solid var(--line);border-radius:18px;overflow:hidden;box-shadow:0 30px 80px rgba(0,0,0,.5)}
+.head{display:flex;align-items:center;gap:18px;padding:14px 20px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.brand{font-size:22px;font-weight:800;letter-spacing:.01em;white-space:nowrap}
+.brand em{font-style:normal;color:var(--acc)}
+.brand small{display:block;font-size:11px;font-weight:500;color:var(--mute);letter-spacing:.04em}
+.tabs{display:flex;gap:4px;background:rgba(255,255,255,.05);padding:4px;border-radius:11px;flex-wrap:wrap}
+.tabs button,.seg button,.btn{font:inherit;color:var(--text);background:transparent;border:0;padding:7px 13px;border-radius:8px;cursor:pointer}
+.tabs button.on,.seg button.on{background:rgba(255,122,26,.18);color:#ffd2ad}
+.tabs button:hover,.seg button:hover{background:rgba(255,255,255,.07)}
+.body{padding:16px 20px 20px;overflow:auto}
+.tab{display:none}.tab.on{display:block}
+h3{font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--mute);margin:16px 0 8px;font-weight:600}
+h3:first-child{margin-top:4px}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(205px,1fr));gap:10px}
+.gcard{border:1px solid var(--line);border-radius:12px;padding:11px 12px;cursor:pointer;background:rgba(255,255,255,.03);transition:border-color .15s,background .15s}
+.gcard:hover{border-color:rgba(255,255,255,.25)}
+.gcard.on{border-color:var(--acc);background:rgba(255,122,26,.09)}
+.gcard .gn{font-weight:700}
+.gcard .gc{font-size:11px;color:var(--acc2);margin:1px 0 4px}
+.gcard .gd{font-size:12px;color:var(--mute);line-height:1.35}
+.gcard .gs{font-size:11px;color:#c9d5e2;margin-top:6px;font-variant-numeric:tabular-nums}
+.seg{display:flex;gap:4px;flex-wrap:wrap;background:rgba(255,255,255,.04);padding:4px;border-radius:11px;width:max-content;max-width:100%}
+.help{color:var(--mute);font-size:13px;margin:8px 0 0}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:6px 26px}
+.field{padding:6px 0}
+.field label{display:flex;justify-content:space-between;gap:10px;font-size:13px;margin-bottom:4px}
+.field label span{color:var(--acc2);font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;accent-color:var(--acc)}
+.check{display:flex;align-items:center;gap:8px;padding:6px 0;font-size:13px;cursor:pointer}
+.check input{accent-color:var(--acc);width:16px;height:16px}
+.status{padding:10px 12px;border-radius:10px;background:rgba(255,255,255,.05);border:1px solid var(--line);font-size:13px}
+.status.ok{border-color:rgba(56,217,150,.45);background:rgba(56,217,150,.08)}
+.axes{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:6px;margin:10px 0}
+.ax{font-size:11px;color:var(--mute)}
+.ax .bar{height:8px;border-radius:4px;background:rgba(255,255,255,.08);position:relative;overflow:hidden;margin-top:3px}
+.ax .bar i{position:absolute;top:0;bottom:0;left:50%;width:2px;background:var(--blue)}
+table.map{width:100%;border-collapse:collapse;margin-top:6px}
+table.map td{padding:6px 6px;border-top:1px solid var(--line);font-size:13px;vertical-align:middle}
+table.map td:first-child{font-weight:600;width:28%}
+table.fmt td{text-align:center}table.fmt td:first-child{text-align:left;width:34%}
+table.fmt th{font-size:12px;color:var(--mute);font-weight:600;padding:6px;border-bottom:1px solid var(--line)}
+table.fmt th.on{color:#ffd2ad;background:rgba(255,122,26,.14);border-radius:8px 8px 0 0}
+table.fmt input{width:74px;font:inherit;color:var(--text);background:#1b2538;border:1px solid var(--line);border-radius:7px;padding:4px 6px;text-align:right}
+table.fmt input:disabled{opacity:.35}
+select{font:inherit;color:var(--text);background:#1b2538;border:1px solid var(--line);border-radius:7px;padding:4px 6px}
+.btn{background:rgba(255,255,255,.07);border:1px solid var(--line)}
+.btn:hover{background:rgba(255,255,255,.12)}
+.btn.det{color:#ffd2ad}
+.btn.wait{background:rgba(255,122,26,.25);animation:pulse 1s infinite}
+@keyframes pulse{50%{background:rgba(255,122,26,.45)}}
+.row-btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.foot{display:flex;align-items:center;gap:14px;padding:12px 20px;border-top:1px solid var(--line);flex-wrap:wrap}
+.foot .k{flex:1;font-size:12px;color:var(--mute);min-width:240px}
+.primary{font:inherit;font-weight:700;font-size:16px;color:#1a0d02;background:linear-gradient(180deg,#ff9a4a,#ff7a1a);border:0;border-radius:11px;padding:11px 26px;cursor:pointer;box-shadow:0 6px 20px rgba(255,122,26,.35)}
+.primary:hover{filter:brightness(1.08)}
+kbd{font:11px ui-monospace,Consolas,monospace;background:rgba(255,255,255,.1);border:1px solid var(--line);border-radius:4px;padding:0 4px;color:#dfe7f0}
+@media (max-width:640px){#keys{display:none}#tele{min-width:150px}.t-row b{font-size:17px;min-width:50px}}
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div id="app"></div>
+
+<div id="hud">
+  <div id="tele" class="glass">
+    <div class="t-row"><label>ALT</label><b id="hAlt">0</b><small>m</small></div>
+    <div class="t-row"><label>VITESSE</label><b id="hSpd">0</b><small>km/h</small></div>
+    <div class="t-row"><label>VARIO</label><b id="hVar">0.0</b><small>m/s</small></div>
+    <div class="vbar"><div id="hVarBar"></div></div>
+    <div class="t-row"><label>DIST</label><b id="hDist">0</b><small>m</small></div>
+    <div class="t-row"><label>VOL</label><b id="hTime">0:00</b></div>
+  </div>
+  <div id="wind" class="glass">
+    <svg id="windArrow" viewBox="-20 -20 40 40"><path d="M0 -15 L8 6 L0 1 L-8 6 Z"/></svg>
+    <div>Vent <b id="hWind">8</b> m/s</div>
+    <div class="sub" id="hCam">Vue pilote</div>
+  </div>
+  <div id="task" class="glass hidden"><div id="taskTitle">F3F</div><div id="taskVal">--</div><div id="taskSub"></div></div>
+  <div id="sticks"><div class="gim"><i id="gL"></i></div><div class="crow"><i id="hCrow"></i></div><div class="gim"><i id="gR"></i></div></div>
+  <div id="msg"><div id="msgT"></div><div id="msgS"></div></div>
+  <div id="padTag"></div>
+  <canvas id="radar" class="glass hidden" width="210" height="210"></canvas>
+  <div id="keys"><kbd>Échap</kbd> menu · <kbd>Espace</kbd> lancer · <kbd>R</kbd> replacer · <kbd>C</kbd> caméra · <kbd>T</kbd> thermiques · <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> modes · <kbd>P</kbd> pause</div>
+</div>
+
+<div id="menu">
+  <div class="card">
+    <div class="head">
+      <div class="brand">PenteSim <em>RC</em><small>Simulateur de vol de pente & thermique</small></div>
+      <div class="tabs" id="tabs">
+        <button data-tab="vol" class="on">Vol</button>
+        <button data-tab="modes">Modes de vol</button>
+        <button data-tab="meteo">Météo</button>
+        <button data-tab="radio">Radio / commandes</button>
+        <button data-tab="aff">Affichage & son</button>
+      </div>
+    </div>
+    <div class="body">
+      <section id="tab-vol" class="tab on">
+        <h3>Terrain</h3>
+        <div id="mapList" class="seg"></div>
+        <p id="mapHelp" class="help"></p>
+        <h3>Planeur</h3>
+        <div id="gliderList" class="cards"></div>
+        <h3>Mode</h3>
+        <div id="modeList" class="seg"></div>
+        <p id="modeHelp" class="help"></p>
+        <div class="grid2" style="margin-top:8px">
+          <div class="field"><label>Lest (ballast) <span id="ballastV"></span></label><input type="range" id="ballast" min="0" max="100" step="5"></div>
+        </div>
+      </section>
+
+      <section id="tab-modes" class="tab">
+        <div class="status" id="fmInfo"></div>
+        <table class="map fmt" id="fmTable"></table>
+        <div class="row-btns">
+          <button class="btn" id="fmAuto">Compensation profondeur automatique</button>
+          <button class="btn" id="fmReset">Valeurs par défaut de ce planeur</button>
+        </div>
+        <p class="help">Comme sur votre radio : chaque planeur garde ses propres modes. <b>Vitesse</b> = volets remontés (réflexe) pour aller vite et traverser ; <b>Thermique</b> = carrossage pour voler lentement et enrouler. La compensation de profondeur (+ = piqué) évite que le planeur change d'assiette en changeant de mode. Le snap-flap baisse les volets quand on tire sur la profondeur (virages serrés F3F). Changement de mode : touches <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd>, ou un inter 3 positions de la radio (onglet Radio, ligne « Modes de vol »). La transition est progressive.</p>
+      </section>
+
+      <section id="tab-meteo" class="tab">
+        <div class="grid2">
+          <div class="field"><label>Vitesse du vent <span id="windV"></span></label><input type="range" id="windR" min="0" max="18" step="0.5"></div>
+          <div class="field"><label>Direction du vent <span id="windDirV"></span></label><input type="range" id="windDir" min="-60" max="60" step="5"></div>
+          <div class="field"><label>Turbulence / rafales <span id="turbV"></span></label><input type="range" id="turb" min="0" max="100" step="5"></div>
+          <div class="field"><label>Heure <span id="hourV"></span></label><input type="range" id="hour" min="6.5" max="19.5" step="0.25"></div>
+          <div class="field"><label>Force des thermiques <span id="thStrV"></span></label><input type="range" id="thStr" min="0.3" max="2" step="0.1"></div>
+          <label class="check"><input type="checkbox" id="thermals"> Thermiques actifs (bulles qui dérivent avec le vent)</label>
+          <label class="check"><input type="checkbox" id="showThermals2"> Visualiser les thermiques : colonnes, bulles et radar (touche T)</label>
+        </div>
+        <p class="help">L'ascendance de pente est calculée à partir du relief : plus le vent est fort et perpendiculaire à la pente, plus la bande d'ascendance est haute. Derrière la crête, l'air est plus turbulent (rotor).</p>
+      </section>
+
+      <section id="tab-radio" class="tab">
+        <div id="padStatus" class="status">Aucune radio détectée.</div>
+        <div id="axesLive" class="axes"></div>
+        <table class="map" id="mapTable"></table>
+        <div class="row-btns">
+          <button class="btn" id="btnCal">Calibrer les manches</button>
+          <button class="btn" id="btnPadReset">Réinitialiser l'affectation</button>
+        </div>
+        <h3>Réglages des commandes</h3>
+        <div class="grid2">
+          <div class="field"><label>Expo ailerons <span id="expoAV"></span></label><input type="range" id="expoA" min="0" max="80" step="5"></div>
+          <div class="field"><label>Débattement ailerons <span id="rateAV"></span></label><input type="range" id="rateA" min="30" max="150" step="5"></div>
+          <div class="field"><label>Expo profondeur <span id="expoEV"></span></label><input type="range" id="expoE" min="0" max="80" step="5"></div>
+          <div class="field"><label>Débattement profondeur <span id="rateEV"></span></label><input type="range" id="rateE" min="30" max="150" step="5"></div>
+          <div class="field"><label>Expo dérive <span id="expoRV"></span></label><input type="range" id="expoR" min="0" max="80" step="5"></div>
+          <div class="field"><label>Débattement dérive <span id="rateRV"></span></label><input type="range" id="rateR" min="30" max="150" step="5"></div>
+          <div class="field"><label>Mixage ailerons → dérive <span id="ailRudV"></span></label><input type="range" id="ailRud" min="0" max="80" step="5"></div>
+          <div class="field"><label>Sensibilité clavier <span id="kbSensV"></span></label><input type="range" id="kbSens" min="20" max="100" step="5"></div>
+          <div class="field"><label>Affichage des manches</label><div class="seg" id="stickModeSeg"><button data-v="1">Mode 1</button><button data-v="2">Mode 2</button></div></div>
+        </div>
+        <p class="help">Branchez votre radio en USB et choisissez <b>« USB Joystick (HID) »</b> (EdgeTX / OpenTX / FrSky / RadioMaster / Jumper…). Utilisez de préférence un modèle « Simulateur » sans mixages, voies 1-4 = AIL, PROF, GAZ, DIR : les mixages (différentiel, crow, compensation) sont faits par le simulateur. Si les manches ne bougent pas ici, bougez-les une fois : le navigateur ne révèle la radio qu'après une première action. Cliquez « Détecter » puis bougez le manche demandé.</p>
+      </section>
+
+      <section id="tab-aff" class="tab">
+        <div class="grid2">
+          <div class="field"><label>Caméra</label><div class="seg" id="camSeg"><button data-v="pilote">Pilote (réaliste)</button><button data-v="poursuite">Poursuite</button><button data-v="fpv">FPV</button></div></div>
+          <div class="field"><label>Qualité graphique (recharge)</label><div class="seg" id="qualSeg"><button data-v="haute">Haute</button><button data-v="basse">Basse</button></div></div>
+          <div class="field"><label>Zoom automatique (vue pilote) <span id="zoomV"></span></label><input type="range" id="zoom" min="0" max="100" step="5"></div>
+          <div class="field"><label>Champ de vision <span id="fovV"></span></label><input type="range" id="fov" min="25" max="75" step="1"></div>
+          <div class="field"><label>Inertie du regard <span id="headLagV"></span></label><input type="range" id="headLag" min="0" max="100" step="5"></div>
+          <div class="field"><label>Volume <span id="volumeV"></span></label><input type="range" id="volume" min="0" max="100" step="5"></div>
+          <label class="check"><input type="checkbox" id="vario"> Vario sonore (télémétrie)</label>
+          <label class="check"><input type="checkbox" id="windSound"> Sifflement du planeur et vent</label>
+          <label class="check"><input type="checkbox" id="showHud"> Télémétrie à l'écran</label>
+          <label class="check"><input type="checkbox" id="showSticks"> Afficher les manches</label>
+          <label class="check"><input type="checkbox" id="showThermals"> Visualiser les thermiques : colonnes, bulles et radar (touche T)</label>
+          <label class="check"><input type="checkbox" id="autoReset"> Replacer automatiquement après un crash</label>
+        </div>
+      </section>
+    </div>
+    <div class="foot">
+      <div class="k">Clavier : <kbd>←</kbd><kbd>→</kbd> ailerons · <kbd>↑</kbd><kbd>↓</kbd> profondeur · <kbd>Q</kbd><kbd>D</kbd> dérive · <kbd>Z</kbd><kbd>S</kbd> aérofreins · <kbd>Espace</kbd> lancer · <kbd>R</kbd> replacer · <kbd>C</kbd> caméra · <kbd>T</kbd> thermiques · <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> modes · <kbd>P</kbd> pause</div>
+      <button class="primary" id="btnFly">Voler ▸</button>
+    </div>
+  </div>
+</div>
+<div id="loading">Génération du terrain…</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { Sky } from 'three/addons/objects/Sky.js';
+import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+
+// =====================================================================
+//  Outils
+// =====================================================================
+const V3 = THREE.Vector3;
+const DEG = Math.PI / 180, G = 9.81, RHO = 1.225;
+const clamp = (x, a, b) => x < a ? a : x > b ? b : x;
+const lerp = (a, b, t) => a + (b - a) * t;
+const sm01 = t => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
+const approach = (c, t, s) => c < t ? Math.min(t, c + s) : Math.max(t, c - s);
+const $ = id => document.getElementById(id);
+function rng(seed) { return function () { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+const fmtTime = s => { s = Math.max(0, s); const m = Math.floor(s / 60); return m + ':' + String(Math.floor(s % 60)).padStart(2, '0'); };
+
+// =====================================================================
+//  Réglages (sauvegardés)
+// =====================================================================
+const DEFAULTS = {
+  glider: 'pente2m', mode: 'libre', ballast: 0,
+  wind: 8, windDir: 0, turb: 35, thermals: true, thermalStr: 1, hour: 15,
+  cam: 'pilote', zoom: 60, fov: 50, headLag: 25, quality: 'haute', showThermals: false, showHud: true, showSticks: true,
+  vario: true, windSound: true, volume: 60, autoReset: true,
+  expo: { ail: 30, ele: 30, rud: 20 }, rates: { ail: 100, ele: 100, rud: 100 }, ailRud: 0, stickMode: 2, kbSens: 60,
+  pad: { fm: { axis: -1, inv: false }, ail: { axis: 0, inv: false }, ele: { axis: 1, inv: true }, rud: { axis: 3, inv: false }, thr: { axis: 2, inv: false }, launch: { type: 'button', index: 0, dir: 1 }, cal: {} },
+  padMaps: {}, padId: '', map: 'colline', fm: {}, fmIdx: 1,
+  best: {}
+};
+function deepMerge(d, s) {
+  if (s === undefined) return d;
+  if (d === null || typeof d !== 'object' || Array.isArray(d) || s === null || typeof s !== 'object') return s;
+  const o = { ...d };
+  for (const k in s) o[k] = (k in d) ? deepMerge(d[k], s[k]) : s[k];
+  return o;
+}
+let S = structuredClone(DEFAULTS);
+try { const raw = localStorage.getItem('pentesim.v1'); if (raw) S = deepMerge(structuredClone(DEFAULTS), JSON.parse(raw)); } catch (e) { }
+function save() { try { localStorage.setItem('pentesim.v1', JSON.stringify(S)); } catch (e) { } }
+
+// =====================================================================
+//  Bruit procédural
+// =====================================================================
+function hash2(x, z) { let h = Math.imul(x, 374761393) ^ Math.imul(z, 668265263); h = Math.imul(h ^ (h >>> 13), 1274126177); h ^= h >>> 16; return (h >>> 0) / 4294967296; }
+function vnoise(x, z) {
+  const ix = Math.floor(x), iz = Math.floor(z), fx = x - ix, fz = z - iz;
+  const ux = fx * fx * (3 - 2 * fx), uz = fz * fz * (3 - 2 * fz);
+  const a = hash2(ix, iz), b = hash2(ix + 1, iz), c = hash2(ix, iz + 1), d = hash2(ix + 1, iz + 1);
+  return (a + (b - a) * ux + (c - a) * uz + (a - b - c + d) * ux * uz) * 2 - 1;
+}
+function fbm(x, z, o) { let s = 0, a = 1, n = 0, f = 1; for (let i = 0; i < o; i++) { s += a * vnoise(x * f + i * 31.7, z * f - i * 17.3); n += a; a *= 0.5; f *= 2.03; } return s / n; }
+function ridged(x, z) { let s = 0, a = 0.5, f = 1; for (let i = 0; i < 5; i++) { let n = 1 - Math.abs(vnoise(x * f + i * 7.1, z * f + i * 3.3)); n *= n; s += n * a; a *= 0.5; f *= 2.1; } return s; }
+
+// =====================================================================
+//  Cartes : colline (pente intérieure), bord de mer (falaise), plaine
+//  Repère : y = haut, le pilote regarde vers +z (face au vent par défaut), +x est à sa gauche
+// =====================================================================
+// ---- Colline : longue crête face au vent, vallée avec lacs, montagnes au loin ----
+const FACE = 150;
+const RZ0 = 34 * Math.sin(0.6) + 12 * Math.sin(2.0);
+const ridgeZ = x => 34 * Math.sin(x * 0.0042 + 0.6) + 12 * Math.sin(x * 0.0125 + 2.0) - RZ0;
+const ridgeH = x => 64 + 14 * Math.sin(x * 0.0031 + 1.0) + 5 * Math.sin(x * 0.011 + 0.4);
+function baseColline(x, z) {
+  const d = z - ridgeZ(x), H = ridgeH(x);
+  let h;
+  if (d < 0) h = H + 14 * (1 - Math.exp(d / 220)) + fbm(x * 0.006 + 5, z * 0.006, 2) * 5 * sm01(-d / 160);
+  else { const t = Math.min(d / FACE, 1); h = H * (1 - t * t * (3 - 2 * t)); }
+  const vm = sm01((d - 110) / 260);
+  if (vm > 0) h += vm * (fbm(x * 0.0032 + 11, z * 0.0032 - 7, 3) * 18 - 2);
+  const r = Math.hypot(x * 0.75, z - 350);
+  const mm = sm01((r - 1500) / 2200);
+  if (mm > 0) h += mm * (ridged(x * 0.0007 + 2, z * 0.0007 - 1) * 720 + 40);
+  return h;
+}
+function detColline(x, z) {
+  let h = baseColline(x, z);
+  const dp = Math.hypot(x - 2, (z + 28) * 0.65);
+  const keep = sm01((dp - 45) / 70);
+  h += (0.2 + 0.8 * keep) * fbm(x * 0.04 + 1.7, z * 0.04 - 3.1, 3) * 1.3;
+  const d = z - ridgeZ(x);
+  if (d > 0 && d < FACE + 60) h += Math.sin(Math.PI * d / (FACE + 60)) * fbm(x * 0.013 - 3, z * 0.02 + 5, 3) * 6 * (0.3 + 0.7 * keep);
+  return h;
+}
+// ---- Bord de mer : falaise de craie arrondie au sommet, plage, puis la mer ----
+const EZ0 = 45 * Math.sin(0.4) + 20 * Math.sin(1.7);
+const edgeF = x => 45 * Math.sin(x * 0.0032 + 0.4) + 20 * Math.sin(x * 0.0105 + 1.7) - EZ0;
+const cliffH = x => 46 + 9 * Math.sin(x * 0.0041 + 2.0) + 4 * Math.sin(x * 0.013);
+const CFACE = 62, BEACH = 48;
+function baseFalaise(x, z) {
+  const d = z - edgeF(x), H = cliffH(x);
+  let h;
+  if (d < 0) h = H + 7 * (1 - Math.exp(d / 260)) + fbm(x * 0.005 + 3, z * 0.005, 2) * 4 * sm01(-d / 120);
+  else if (d < CFACE) h = 2 + (H - 2) * (1 - sm01(d / CFACE));
+  else if (d < CFACE + BEACH) h = 2 - 2.8 * (d - CFACE) / BEACH;
+  else h = Math.max(-25, -0.8 - (d - CFACE - BEACH) * 0.06);
+  const inl = sm01((-z - 1400) / 1800);
+  if (inl > 0) h += inl * (ridged(x * 0.0008 + 4, z * 0.0008 - 2) * 520 + 30);
+  return h;
+}
+function detFalaise(x, z) {
+  let h = baseFalaise(x, z);
+  const d = z - edgeF(x), dp = Math.hypot(x - 3, (z + 32) * 0.65), keep = sm01((dp - 45) / 70);
+  if (d < 0) h += (0.2 + 0.8 * keep) * fbm(x * 0.04 + 1.7, z * 0.04 - 3.1, 3) * 1.0;
+  else if (d < CFACE) h += Math.sin(Math.PI * d / CFACE) * fbm(x * 0.06 - 3, z * 0.06 + 5, 3) * 3.5;
+  else if (d < CFACE + BEACH) h += fbm(x * 0.05, z * 0.05, 2) * 0.25;
+  return h;
+}
+// ---- Plaine : grand terrain plat entre champs et haies, collines au loin ----
+function basePlaine(x, z) {
+  let h = fbm(x * 0.0022 + 7, z * 0.0022 - 3, 3) * 5;
+  const r = Math.hypot(x, z - 200), mm = sm01((r - 1700) / 2300);
+  if (mm > 0) h += mm * (ridged(x * 0.0008 + 5, z * 0.0008) * 450 + 30);
+  return h;
+}
+function detPlaine(x, z) { return basePlaine(x, z) + fbm(x * 0.04 + 2, z * 0.04 - 1, 2) * 0.3; }
+
+const MAPS = {
+  colline: { name: 'Colline', desc: "Longue crête de 60 à 80 m face au vent, vallée avec lacs et forêts, montagnes au loin.",
+    base: baseColline, det: detColline, edge: ridgeZ, face: FACE, water: -6, pilot: [0, -6], target: [4, -50], sea: false, turb: 1 },
+  falaise: { name: 'Bord de mer', desc: "Falaise de craie de 45 à 55 m au-dessus d'une plage et de la mer. Vent de mer laminaire, aucun thermique sur l'eau.",
+    base: baseFalaise, det: detFalaise, edge: edgeF, face: CFACE, water: 0, pilot: [0, -8], target: [6, -60], sea: true, turb: 0.55 },
+  plaine: { name: 'Plaine', desc: "Grand terrain plat entre champs et haies : vol thermique, lancer au sandow (ou au javelot pour le DLG).",
+    base: basePlaine, det: detPlaine, edge: null, face: 0, water: -3.5, pilot: [0, 0], target: [12, 45], sea: false, turb: 1 }
+};
+const MAP = MAPS[S.map] || MAPS.colline;
+const PILOT = new V3(MAP.pilot[0], 0, MAP.pilot[1]);
+const TARGET = { x: MAP.target[0], z: MAP.target[1] };
+const WATER = MAP.water;
+function baseHeight(x, z) { return MAP.base(x, z); }
+function height(x, z) { return MAP.det(x, z); }
+// champs de la plaine : parcelles irrégulières (type 0 prairie, 1 blé, 2 labour, 3 jeune culture)
+function fieldAt(x, z) {
+  const fx = x + fbm(x * 0.004, z * 0.004, 2) * 35, fz = z + fbm(x * 0.004 + 9, z * 0.004 - 4, 2) * 35;
+  const cx = Math.floor(fx / 130), cz = Math.floor(fz / 95);
+  const ex = Math.min(fx / 130 - cx, 1 - (fx / 130 - cx)) * 130, ez = Math.min(fz / 95 - cz, 1 - (fz / 95 - cz)) * 95;
+  const t = hash2(cx * 3 + 1, cz * 7 + 2);
+  return { type: t < 0.3 ? 0 : t < 0.55 ? 1 : t < 0.75 ? 2 : 3, edge: Math.min(ex, ez), fx, fz };
+}
+
+// =====================================================================
+//  Vent : couche limite, ascendance de pente, effet de crête, rotor, rafales
+// =====================================================================
+const WIND = { dx: 0, dz: -1 };
+function updateWindDir() { const a = S.windDir * DEG; WIND.dx = Math.sin(a); WIND.dz = -Math.cos(a); }
+updateWindDir();
+
+const TURB = [];
+(function () {
+  const r = rng(7);
+  for (let axis = 0; axis < 3; axis++) {
+    const modes = []; let norm = 0;
+    for (let k = 0; k < 8; k++) {
+      const lam = 5 * Math.pow(30, r());
+      const th = r() * Math.PI * 2, ph2 = (r() - 0.5) * 0.8, kk = 2 * Math.PI / lam;
+      const amp = Math.pow(lam, 0.33); norm += amp * amp / 2;
+      modes.push({ kx: kk * Math.cos(th) * Math.cos(ph2), ky: kk * Math.sin(ph2), kz: kk * Math.sin(th) * Math.cos(ph2), w: 0.05 + r() * 0.3, ph: r() * Math.PI * 2, amp });
+    }
+    const s = 1 / Math.sqrt(norm); modes.forEach(m => m.amp *= s); TURB.push(modes);
+  }
+})();
+const TB = [0, 0, 0];
+function turbAt(x, y, z, t, amp, out) {
+  const W = S.wind, px = x - WIND.dx * W * t, pz = z - WIND.dz * W * t;
+  for (let a = 0; a < 3; a++) { let s = 0; const ms = TURB[a]; for (let i = 0; i < ms.length; i++) { const m = ms[i]; s += m.amp * Math.sin(m.kx * px + m.ky * y + m.kz * pz + m.w * t + m.ph); } out[a] = s * amp; }
+}
+const WB = { x: 0, y: 0, z: 0, lee: 0, turbA: 0, vf: 1, hag: 0 };
+function windBase(x, y, z) {
+  const W = S.wind;
+  const gh = baseHeight(x, z);
+  const hag = Math.max(0.3, y - gh);
+  const prof = Math.min(1.2, Math.log(1 + hag / 0.05) / Math.log(1 + 20 / 0.05));
+  const e = 8 + hag * 0.6;
+  const gx = (baseHeight(x + e, z) - baseHeight(x - e, z)) / (2 * e);
+  const gz = (baseHeight(x, z + e) - baseHeight(x, z - e)) / (2 * e);
+  const slope = WIND.dx * gx + WIND.dz * gz;
+  const decay = Math.exp(-hag / 90);
+  const u1 = baseHeight(x - WIND.dx * 35, z - WIND.dz * 35), u2 = baseHeight(x - WIND.dx * 90, z - WIND.dz * 90);
+  const lee = clamp(Math.max(u1 - y, (u2 - y) * 0.6) / 18, 0, 1);
+  const hf = (1 + 0.45 * clamp(slope, 0, 1) * decay) * (1 - 0.6 * lee);
+  WB.x = WIND.dx * W * prof * hf;
+  WB.z = WIND.dz * W * prof * hf;
+  WB.y = W * prof * slope * decay * (1 - 0.5 * lee) - lee * W * 0.15;
+  WB.lee = lee; WB.hag = hag;
+  WB.turbA = (S.turb / 100) * (0.25 + 0.17 * W) * (1 + 1.8 * lee) * MAP.turb;
+  WB.vf = Math.min(1, hag / 12);
+  return WB;
+}
+
+// =====================================================================
+//  Thermiques : bulles qui naissent, dérivent avec le vent et meurent
+// =====================================================================
+// Les bulles se déclenchent dans la zone de vol, qu'il y ait du vent ou non. Par vent fort elles naissent
+// plus en amont, puis dérivent vers la pente. Leur force suit le soleil (fortes en milieu de journée).
+const TH = { list: [], N: 12 };
+function sunFactor() { const el = 62 * Math.sin(Math.PI * (S.hour - 6) / 14); return 0.15 + 0.85 * sm01((el - 8) / 30); }
+function thermalSpawn(initial) {
+  const r = Math.random, up = Math.min(1, S.wind / 6) * 250;
+  let x, z;
+  for (let tries = 0; tries < 15; tries++) {
+    if (MAP.edge && S.wind < 4 && r() < 0.35) {   // vent faible : la face ensoleillée de la pente déclenche des bulles tout près du pilote
+      x = (r() - 0.5) * 600; z = MAP.edge(x) + 15 + r() * (MAP.face * 0.8);
+    } else {
+      const cx = PILOT.x - WIND.dx * up, cz = PILOT.z + (MAP.edge ? 166 : 60) - WIND.dz * up, a = r() * Math.PI * 2, d = 40 + Math.sqrt(r()) * 550;
+      x = cx + Math.cos(a) * d; z = cz + Math.sin(a) * d * 0.8;
+    }
+    if (baseHeight(x, z) > WATER + 1.5) break;   // pas de thermique au-dessus de l'eau
+    if (MAP.sea) { z = Math.min(z, -60 - r() * 300); if (baseHeight(x, z) > WATER + 1.5) break; }
+  }
+  const life = 150 + r() * 200;
+  return { x, z, R: 20 + r() * 25, w: 0.9 + r() * 2.2, age: initial ? r() * life * 0.8 : 0, life, top: 300 + r() * 600, g: baseHeight(x, z) };
+}
+function thermalsInit() { TH.list = []; for (let i = 0; i < TH.N; i++) TH.list.push(thermalSpawn(true)); TH.sun = sunFactor(); }
+function thermalsUpdate(dt) {
+  const W = S.wind;
+  for (let i = 0; i < TH.list.length; i++) {
+    const th = TH.list[i];
+    th.x += WIND.dx * W * 0.6 * dt; th.z += WIND.dz * W * 0.6 * dt; th.age += dt;
+    th.g = baseHeight(th.x, th.z);
+    if (th.age > th.life || Math.hypot(th.x, th.z - 150) > 1300) TH.list[i] = thermalSpawn(false);
+  }
+  TH.sun = sunFactor();
+}
+TH.sun = 1;
+function thermalCenter(th, hag, out) {
+  const lean = hag * S.wind / (th.w * S.thermalStr + 1.5) * 0.5;
+  out.x = th.x + WIND.dx * lean; out.z = th.z + WIND.dz * lean; out.R = th.R * (1 + hag / 350);
+  return out;
+}
+const _tc = { x: 0, z: 0, R: 0 };
+function thermalLift(x, y, z) {
+  if (!S.thermals) return 0;
+  let v = 0;
+  const str = S.thermalStr * TH.sun;
+  for (let i = 0; i < TH.list.length; i++) {
+    const th = TH.list[i];
+    const hag = y - th.g; if (hag < 0) continue;
+    thermalCenter(th, hag, _tc);
+    const dx = x - _tc.x, dz = z - _tc.z, r2 = (dx * dx + dz * dz) / (_tc.R * _tc.R);
+    if (r2 > 25) continue;
+    const env = Math.sin(Math.PI * clamp(th.age / th.life, 0, 1));
+    const prof = (Math.exp(-r2) - 0.2 * Math.exp(-r2 * 0.25)) / 0.8;
+    const hf = sm01(hag / 25) * (1 - sm01((hag - th.top) / 100));
+    v += th.w * str * env * hf * prof;
+  }
+  return v;
+}
+
+// =====================================================================
+//  Planeurs (géométrie réelle -> panneaux aérodynamiques)
+//  Repère avion : x avant, y haut, z droite. Les positions sont relatives au
+//  bord d'attaque de l'emplanture ; le centrage est calculé automatiquement.
+// =====================================================================
+const TAIL_AF = { a0: 0, clmax: 0.9, clmin: 0.9, cd0: 0.012, cm0: 0, e: 0.85, th: 0.07, cam: 0 };
+// fuse.st : stations du fuselage [x, demi-largeur, demi-hauteur, y du centre] (m), du nez vers la queue
+// paint.bands : bandes de couleur en fraction de demi-envergure (a → b), « slant » = chevron
+const GLIDERS = [
+  {
+    id: 'aile', name: 'Aile volante EPP 1,2 m', cat: 'Pente · débutant', tailName: 'aile volante, winglets',
+    desc: "Mousse EPP quasi increvable, élevons. Vive en roulis, parfaite pour découvrir la pente.",
+    mass: 0.55, margin: 0.07, crashV: 11, crashSpeed: 40, diff: 0, trimSpeed: 11, launch: 'main',
+    paint: { top: 0xffc61a, bottom: 0x161616, fin: 0xff3d00,
+      bands: [{ a: 0.82, b: 1.01, top: 0xff3d00 }, { a: 0.30, b: 0.40, bot: 0xffc61a, slant: 0.35 }, { a: 0.62, b: 0.70, bot: 0xffc61a, slant: 0.35 }] },
+    airfoil: { a0: 0.5 * DEG, clmax: 0.95, clmin: 0.65, cd0: 0.019, cm0: 0.0, e: 0.85, th: 0.10, cam: 0.008 },
+    wing: { root: [0, 0, 0], inc: 0, sections: [
+      { span: 0.30, c0: 0.30, c1: 0.245, sweep: 27, dih: 3, twist: -1.5, ctrl: 'elevon', cf: 0.22 },
+      { span: 0.30, c0: 0.245, c1: 0.16, sweep: 27, dih: 3, twist: -3.5, ctrl: 'elevon', cf: 0.24 }] },
+    winglet: { sections: [{ span: 0.12, c0: 0.15, c1: 0.08, sweep: 40 }] },
+    fuse: { color: 0x262626, canopy: [0.15, 0.10], bulge: 0.004, st: [
+      [0.170, 0.002, 0.002, -0.010], [0.162, 0.012, 0.010, -0.011], [0.140, 0.024, 0.020, -0.012], [0.090, 0.034, 0.029, -0.012],
+      [0.000, 0.038, 0.032, -0.012], [-0.090, 0.034, 0.029, -0.010], [-0.170, 0.022, 0.018, -0.006], [-0.230, 0.008, 0.007, -0.003], [-0.250, 0.002, 0.002, -0.003]] },
+    rates: { ail: 16, ele: 12, rud: 0, crowAil: 0, crowFlap: 0, crowEle: 0, flapAil: 0 }
+  },
+  {
+    id: 'pente2m', name: 'Planeur de pente 2 m', cat: 'Pente · polyvalent', tailName: 'empennage en croix',
+    desc: "Moulé, 4 volets (ailerons + volets), crow. Rapide et précis : le compromis idéal pour progresser.",
+    mass: 1.4, margin: 0.10, crashV: 4.5, crashSpeed: 17, diff: 0.4, trimSpeed: 13, launch: 'main',
+    paint: { finText: 'F-2M', finTextColor: '#ffffff', top: 0xf3f4f1, bottom: 0x0d2c54, fin: 0xff4b1f,
+      bands: [{ a: 0.86, b: 1.01, top: 0xff4b1f, bot: 0xff4b1f }, { a: 0.42, b: 0.50, bot: 0xf3f4f1, slant: 0.3 }, { a: 0.66, b: 0.72, bot: 0xff4b1f, slant: 0.3 }],
+      tail: { top: 0xf3f4f1, bottom: 0x0d2c54, bands: [{ a: 0.70, b: 1.01, top: 0xff4b1f, bot: 0xff4b1f }] } },
+    airfoil: { a0: -1.8 * DEG, clmax: 1.15, clmin: 0.6, cd0: 0.0095, cm0: -0.04, e: 0.9, th: 0.085, cam: 0.02 },
+    wing: { root: [0, 0, 0], inc: 1.0, sections: [
+      { span: 0.45, c0: 0.21, c1: 0.19, sweep: 1, dih: 2.5, twist: 0, ctrl: 'flap', cf: 0.25 },
+      { span: 0.40, c0: 0.19, c1: 0.15, sweep: 2.5, dih: 2.5, twist: -0.5, ctrl: 'ail', cf: 0.25 },
+      { span: 0.15, c0: 0.15, c1: 0.07, sweep: 12, dih: 2.5, twist: -1.0, ctrl: 'ail', cf: 0.25 }] },
+    stab: { root: [-0.86, 0.10, 0], sections: [{ span: 0.20, c0: 0.10, c1: 0.065, sweep: 10, dih: 0, ctrl: 'ele', cf: 0.35 }] },
+    fin: { root: [-0.80, 0.012, 0], sections: [{ span: 0.20, c0: 0.15, c1: 0.08, sweep: 32, ctrl: 'rud', cf: 0.42 }] },
+    fuse: { color: 0xf3f4f1, canopy: [0.33, 0.13], bulge: 0.011, st: [
+      [0.420, 0.002, 0.002, -0.016], [0.414, 0.009, 0.010, -0.016], [0.400, 0.016, 0.018, -0.015], [0.370, 0.023, 0.026, -0.013],
+      [0.300, 0.030, 0.034, -0.011], [0.180, 0.033, 0.038, -0.011], [0.040, 0.032, 0.037, -0.013], [-0.080, 0.028, 0.031, -0.013],
+      [-0.200, 0.020, 0.021, -0.008], [-0.320, 0.014, 0.014, -0.002], [-0.550, 0.011, 0.011, 0.004], [-0.800, 0.0095, 0.0095, 0.009],
+      [-0.950, 0.008, 0.008, 0.012], [-0.990, 0.003, 0.003, 0.013]] },
+    rates: { ail: 22, ele: 10, rud: 22, crowAil: 16, crowFlap: 55, crowEle: 0, flapAil: 9 }
+  },
+  {
+    id: 'f3f', name: 'Racer F3F carbone 2,9 m', cat: 'Pente · compétition', tailName: 'empennage en V, poutre carbone',
+    desc: "Racer de compétition moulé : aile orange à saumons arrondis rayés blanc/noir, fuselage fin comme un cure-dents, poutre carbone, V papillon. Garde son énergie, vole très vite.",
+    mass: 2.4, margin: 0.09, crashV: 4, crashSpeed: 20, diff: 0.45, trimSpeed: 17, launch: 'main',
+    paint: { top: 0xff6a13, bottom: 0xff6a13,
+      bands: [{ a: 0.80, b: 0.865, top: 0xffffff, bot: 0xffffff }, { a: 0.865, b: 0.905, top: 0x111111, bot: 0x111111 }, { a: 0.905, b: 1.01, top: 0xffffff, bot: 0xffffff }],
+      tail: { top: 0xff6a13, bottom: 0x151515, bands: [{ a: 0.62, b: 0.72, top: 0xffffff, bot: 0x151515 }, { a: 0.72, b: 0.80, top: 0x111111 }, { a: 0.80, b: 1.01, top: 0xffffff, bot: 0x151515 }] } },
+    airfoil: { a0: -1.3 * DEG, clmax: 1.05, clmin: 0.6, cd0: 0.0066, cm0: -0.03, e: 0.93, th: 0.08, cam: 0.017 },
+    wing: { root: [0, 0, 0], inc: 0.8, sections: [
+      { span: 0.45, c0: 0.240, c1: 0.228, sweep: 0, dih: 1.2, twist: 0, ctrl: 'flap', cf: 0.26 },
+      { span: 0.40, c0: 0.228, c1: 0.205, sweep: 0.5, dih: 1.2, twist: 0, ctrl: 'flap', cf: 0.26 },
+      { span: 0.38, c0: 0.205, c1: 0.165, sweep: 2, dih: 1.2, twist: -0.5, ctrl: 'ail', cf: 0.25 },
+      { span: 0.23, c0: 0.165, round: true, dih: 1.2, twist: -1.2, ctrl: 'ail', cf: 0.25 }] },
+    stab: { root: [-1.10, 0.019, 0], sections: [
+      { span: 0.22, c0: 0.13, c1: 0.10, sweep: 10, dih: 38, ctrl: 'vtail', cf: 0.38 },
+      { span: 0.085, c0: 0.10, round: true, dih: 38, ctrl: 'vtail', cf: 0.38 }] },
+    fuse: { color: 0xf6f6f6, carbonFrom: -0.12, st: [
+      [0.560, 0.0015, 0.0015, -0.010], [0.550, 0.006, 0.007, -0.010], [0.530, 0.010, 0.012, -0.010], [0.480, 0.014, 0.017, -0.009],
+      [0.380, 0.017, 0.021, -0.008], [0.250, 0.019, 0.023, -0.008], [0.100, 0.019, 0.024, -0.009], [0.000, 0.018, 0.023, -0.010],
+      [-0.100, 0.015, 0.018, -0.009], [-0.220, 0.010, 0.011, -0.005], [-0.380, 0.0075, 0.0075, 0.000], [-0.700, 0.0062, 0.0062, 0.006],
+      [-1.000, 0.0055, 0.0055, 0.012], [-1.130, 0.005, 0.005, 0.014], [-1.200, 0.002, 0.002, 0.015]] },
+    rates: { ail: 24, ele: 8, rud: 16, crowAil: 18, crowFlap: 60, crowEle: 0, flapAil: 12 }
+  },
+  {
+    id: 'res', name: 'Planeur thermique RES 2 m', cat: 'Thermique · 2 axes', tailName: 'empennage en T',
+    desc: "Dérive + profondeur + spoiler, fort dièdre, empennage en T. Lent et porteur : on vire à la dérive.",
+    mass: 0.62, margin: 0.14, crashV: 5, crashSpeed: 15, diff: 0, trimSpeed: 7.5, launch: 'main',
+    paint: { finText: 'RES 7', finTextColor: '#ffffff', top: 0xfff2e0, bottom: 0xd7263d, fin: 0x1b98e0, spoiler: 0x1b98e0,
+      bands: [{ a: 0.62, b: 0.655, top: 0x1b98e0 }, { a: 0.86, b: 1.01, top: 0x1b98e0, bot: 0xfff2e0 }, { a: 0.30, b: 0.38, bot: 0xfff2e0 }],
+      tail: { top: 0xfff2e0, bottom: 0xd7263d, bands: [{ a: 0.75, b: 1.01, top: 0x1b98e0 }] } },
+    airfoil: { a0: -4.5 * DEG, clmax: 1.35, clmin: 0.5, cd0: 0.014, cm0: -0.085, e: 0.88, th: 0.10, cam: 0.04 },
+    wing: { root: [0, 0, 0], inc: 1.0, sections: [
+      { span: 0.60, c0: 0.23, c1: 0.22, sweep: 0, dih: 4, twist: 0, ctrl: 'spoiler' },
+      { span: 0.40, c0: 0.22, c1: 0.13, sweep: 3, dih: 13, twist: -1.5 }] },
+    stab: { root: [-0.895, 0.212, 0], sections: [{ span: 0.21, c0: 0.11, c1: 0.08, sweep: 6, dih: 0, ctrl: 'ele', cf: 0.4 }] },
+    fin: { root: [-0.80, 0.012, 0], sections: [{ span: 0.20, c0: 0.17, c1: 0.10, sweep: 25, ctrl: 'rud', cf: 0.45 }] },
+    fuse: { color: 0x1b98e0, canopy: [0.33, 0.05], bulge: 0.014, st: [
+      [0.380, 0.002, 0.002, -0.022], [0.372, 0.012, 0.012, -0.022], [0.355, 0.021, 0.023, -0.021], [0.320, 0.029, 0.033, -0.018],
+      [0.240, 0.035, 0.043, -0.014], [0.120, 0.036, 0.046, -0.012], [0.000, 0.034, 0.043, -0.013], [-0.100, 0.028, 0.034, -0.013],
+      [-0.200, 0.018, 0.021, -0.008], [-0.300, 0.011, 0.012, -0.002], [-0.600, 0.009, 0.009, 0.004], [-0.880, 0.0075, 0.0075, 0.008],
+      [-0.950, 0.003, 0.003, 0.009]] },
+    rates: { ail: 0, ele: 12, rud: 30, crowAil: 0, crowFlap: 0, crowEle: 0, flapAil: 0 }
+  },
+  {
+    id: 'dlg', name: 'DLG / F3K 1,5 m', cat: 'Thermique · lancer main', tailName: 'poutre carbone, empennage classique',
+    desc: "Lancé à la main en « javelot » (≈ 40 m) par la clé en bout d'aile. Ultra léger : il exploite la moindre bulle.",
+    mass: 0.27, margin: 0.08, crashV: 5, crashSpeed: 16, diff: 0.5, trimSpeed: 7, launch: 'dlg', peg: true,
+    paint: { finText: 'F3K', finTextColor: '#111111', top: 0xffffff, bottom: 0xff5a00, fin: 0x00a6ff,
+      bands: [{ a: 0.86, b: 1.01, top: 0x00a6ff, bot: 0x111111 }, { a: 0.48, b: 0.56, bot: 0x111111, slant: 0.3 }],
+      tail: { top: 0xffffff, bottom: 0xff5a00 } },
+    airfoil: { a0: -3 * DEG, clmax: 1.2, clmin: 0.55, cd0: 0.011, cm0: -0.05, e: 0.88, th: 0.075, cam: 0.03 },
+    wing: { root: [0, 0, 0], inc: 1.0, sections: [
+      { span: 0.30, c0: 0.19, c1: 0.18, sweep: 0, dih: 3, twist: 0, ctrl: 'flap', cf: 0.25 },
+      { span: 0.33, c0: 0.18, c1: 0.13, sweep: 2, dih: 6, twist: -0.5, ctrl: 'ail', cf: 0.25 },
+      { span: 0.12, c0: 0.13, c1: 0.06, sweep: 15, dih: 6, twist: -1.0, ctrl: 'ail', cf: 0.25 }] },
+    stab: { root: [-0.70, 0.011, 0], sections: [{ span: 0.17, c0: 0.085, c1: 0.06, sweep: 10, dih: 0, ctrl: 'ele', cf: 0.4 }] },
+    fin: { root: [-0.665, 0.012, 0], sections: [{ span: 0.16, c0: 0.14, c1: 0.07, sweep: 30, ctrl: 'rud', cf: 0.45 }] },
+    fuse: { color: 0x2b2b2b, noseTo: 0.25, noseColor: 0xe8e8e8, carbonFrom: 0.235, st: [
+      [0.300, 0.002, 0.002, -0.012], [0.294, 0.008, 0.009, -0.012], [0.280, 0.013, 0.015, -0.012], [0.240, 0.019, 0.022, -0.011],
+      [0.150, 0.022, 0.027, -0.010], [0.030, 0.021, 0.026, -0.011], [-0.080, 0.016, 0.019, -0.010], [-0.170, 0.009, 0.010, -0.004],
+      [-0.260, 0.0065, 0.0065, 0.001], [-0.550, 0.0055, 0.0055, 0.004], [-0.790, 0.0048, 0.0048, 0.006], [-0.820, 0.002, 0.002, 0.006]] },
+    rates: { ail: 22, ele: 12, rud: 28, crowAil: 15, crowFlap: 50, crowEle: 0, flapAil: 8 }
+  },
+  {
+    id: 'bubble', name: 'Bubble Surfer (Django BS) 2,54 m', cat: 'Thermique / pente faible · Sansibear', tailName: 'empennage classique, fuselage carbone',
+    desc: "Planeur pur ultra léger de Sansibear : cabine et poutre carbone, aile sandwich XPS/carbone, 4 volets. Taillé pour enrouler les plus petites bulles et voler par vent très faible.",
+    mass: 0.57, margin: 0.12, crashV: 4.5, crashSpeed: 15, diff: 0.5, trimSpeed: 6.8, launch: 'main',
+    paint: { finText: 'BS-01', finTextColor: '#ffffff', top: 0xf4f4f4, bottom: 'carbon', fin: 0xe3262b,
+      finBands: [{ a: 0.75, b: 1.01, top: 0xffffff, bot: 0xffffff }],
+      bands: [{ a: 0.86, b: 1.01, top: 0xe3262b, bot: 0xe3262b }, { a: 0.83, b: 0.85, top: 0xe3262b }, { a: 0.30, b: 0.37, bot: 0xe3262b, slant: 0.4 }, { a: 0.60, b: 0.65, bot: 0xffffff, slant: 0.4 }],
+      tail: { top: 0xf4f4f4, bottom: 'carbon', bands: [{ a: 0.75, b: 1.01, top: 0xe3262b, bot: 0xe3262b }] } },
+    airfoil: { a0: -3.5 * DEG, clmax: 1.3, clmin: 0.55, cd0: 0.0125, cm0: -0.07, e: 0.9, th: 0.085, cam: 0.032 },
+    wing: { root: [0, 0, 0], inc: 1.0, sections: [
+      { span: 0.55, c0: 0.195, c1: 0.195, sweep: 0, dih: 2, twist: 0, ctrl: 'flap', cf: 0.24 },
+      { span: 0.45, c0: 0.195, c1: 0.16, sweep: 1.5, dih: 4, twist: -0.5, ctrl: 'ail', cf: 0.24 },
+      { span: 0.27, c0: 0.16, round: true, dih: 9, twist: -1.5, ctrl: 'ail', cf: 0.24 }] },
+    stab: { root: [-0.84, 0.008, 0], sections: [{ span: 0.20, c0: 0.105, c1: 0.08, sweep: 6, dih: 0, ctrl: 'ele', cf: 0.4 }, { span: 0.05, c0: 0.08, round: true, ctrl: 'ele', cf: 0.4 }] },
+    fin: { root: [-0.80, 0.008, 0], sections: [{ span: 0.21, c0: 0.16, c1: 0.085, sweep: 22, ctrl: 'rud', cf: 0.45 }] },
+    fuse: { color: 0xf4f4f4, carbonFrom: 0.405, st: [
+      [0.430, 0.0015, 0.0015, -0.010], [0.422, 0.007, 0.008, -0.010], [0.405, 0.012, 0.014, -0.010], [0.370, 0.016, 0.020, -0.009],
+      [0.280, 0.019, 0.024, -0.008], [0.150, 0.019, 0.024, -0.009], [0.030, 0.018, 0.022, -0.010], [-0.090, 0.014, 0.016, -0.007],
+      [-0.200, 0.009, 0.010, -0.002], [-0.330, 0.0065, 0.0065, 0.002], [-0.600, 0.0055, 0.0055, 0.004], [-0.900, 0.0048, 0.0048, 0.006],
+      [-0.950, 0.002, 0.002, 0.006]] },
+    rates: { ail: 24, ele: 12, rud: 28, crowAil: 14, crowFlap: 55, crowEle: 0, flapAil: 11 }
+  },
+  {
+    id: 'micromax', name: 'MicroMax 1,15 m (F3F de poche)', cat: 'Pente · micro F3F · Sansibear', tailName: 'empennage en V à 110°',
+    desc: "« Pocket F3F » de Sansibear, moulé composite : aile à saumons arrondis, fuselage cure-dents, V à 110°, ailerons. 245 g à vide, lestable jusqu'à 500 g (lest +100 %).",
+    mass: 0.245, margin: 0.09, crashV: 6, crashSpeed: 22, diff: 0.4, trimSpeed: 10, launch: 'main',
+    paint: { top: 0xff2e88, bottom: 'carbon',
+      bands: [{ a: 0.84, b: 1.01, top: 0xffffff, bot: 0xff2e88 }, { a: 0.80, b: 0.825, top: 0x111111 }, { a: 0.33, b: 0.42, bot: 0xff2e88, slant: 0.4 }, { a: 0.60, b: 0.66, bot: 0xffffff, slant: 0.4 }],
+      tail: { top: 0xff2e88, bottom: 'carbon', bands: [{ a: 0.70, b: 1.01, top: 0xffffff, bot: 0xff2e88 }] } },
+    airfoil: { a0: -1.6 * DEG, clmax: 1.0, clmin: 0.6, cd0: 0.0095, cm0: -0.03, e: 0.9, th: 0.082, cam: 0.018 },
+    wing: { root: [0, 0, 0], inc: 0.8, sections: [
+      { span: 0.30, c0: 0.140, c1: 0.126, sweep: 0.5, dih: 3, twist: 0, ctrl: 'ail', cf: 0.25 },
+      { span: 0.275, c0: 0.126, round: true, dih: 3, twist: -1.0, ctrl: 'ail', cf: 0.25 }] },
+    stab: { root: [-0.47, 0.009, 0], sections: [
+      { span: 0.09, c0: 0.078, c1: 0.065, sweep: 10, dih: 35, ctrl: 'vtail', cf: 0.4 },
+      { span: 0.045, c0: 0.065, round: true, dih: 35, ctrl: 'vtail', cf: 0.4 }] },
+    fuse: { color: 0xff2e88, noseTo: 0.17, noseColor: 0xffffff, canopy: [0.16, 0.05], bulge: 0.002, carbonFrom: -0.07, st: [
+      [0.200, 0.0012, 0.0012, -0.006], [0.192, 0.005, 0.006, -0.006], [0.175, 0.008, 0.010, -0.006], [0.140, 0.010, 0.013, -0.006],
+      [0.080, 0.011, 0.015, -0.006], [0.010, 0.011, 0.015, -0.007], [-0.060, 0.009, 0.012, -0.006], [-0.130, 0.0065, 0.0075, -0.002],
+      [-0.250, 0.0045, 0.0045, 0.002], [-0.450, 0.0038, 0.0038, 0.005], [-0.520, 0.0033, 0.0033, 0.006], [-0.540, 0.0015, 0.0015, 0.006]] },
+    rates: { ail: 16, ele: 9, rud: 15, crowAil: 22, crowFlap: 0, crowEle: 0, flapAil: 0 }
+  },
+  {
+    id: 'fish', name: 'Le Fish (Steve Lange) 1,5 m', cat: 'Pente · voltige 3 axes', tailName: 'empennage classique, fuselage « poisson »',
+    desc: "Le planeur de voltige de pente par excellence : profil épais symétrique, ailerons pleine envergure, grande dérive et fuselage à flancs plats pour la tranche, les déclenchés et les tumbles.",
+    mass: 0.70, margin: 0.05, crashV: 6, crashSpeed: 22, diff: 0.1, trimSpeed: 11, launch: 'main',
+    paint: { finText: 'FISH', finTextColor: '#111111', top: 0xe8202a, bottom: 0xffffff, fin: 0xe8202a,
+      finBands: [{ a: 0.55, b: 0.68, top: 0xffffff, bot: 0xffffff }, { a: 0.68, b: 0.74, top: 0x111111, bot: 0x111111 }],
+      bands: [{ a: 0.40, b: 0.47, top: 0xffffff }, { a: 0.47, b: 0.50, top: 0x111111 }, { a: 0.86, b: 1.01, top: 0xffd400, bot: 0xe8202a },
+        { a: 0.20, b: 0.30, bot: 0x111111, slant: 0.5 }, { a: 0.55, b: 0.65, bot: 0xe8202a, slant: 0.5 }],
+      tail: { top: 0xe8202a, bottom: 0xffffff, bands: [{ a: 0.80, b: 1.01, top: 0xffd400, bot: 0xe8202a }] } },
+    airfoil: { a0: 0, clmax: 1.1, clmin: 1.1, cd0: 0.012, cm0: 0, e: 0.88, th: 0.12, cam: 0 },
+    wing: { root: [0, 0, 0], inc: 0, sections: [
+      { span: 0.55, c0: 0.200, c1: 0.185, sweep: 0, dih: 0, twist: 0, ctrl: 'ail', cf: 0.28 },
+      { span: 0.21, c0: 0.185, round: true, dih: 0, twist: 0, ctrl: 'ail', cf: 0.28 }] },
+    stab: { root: [-0.60, 0.02, 0], sections: [{ span: 0.20, c0: 0.13, c1: 0.11, sweep: 4, dih: 0, ctrl: 'ele', cf: 0.45 }, { span: 0.06, c0: 0.11, round: true, ctrl: 'ele', cf: 0.45 }] },
+    fin: { root: [-0.56, 0.024, 0], sections: [{ span: 0.17, c0: 0.20, c1: 0.12, sweep: 25, ctrl: 'rud', cf: 0.5 }] },
+    fuse: { color: 0xe8202a, sq: 4.5, noseTo: 0.25, noseColor: 0xffd400, canopy: [0.24, 0.06], bulge: 0.01, st: [
+      [0.300, 0.004, 0.006, -0.005], [0.285, 0.012, 0.022, -0.008], [0.250, 0.018, 0.038, -0.010], [0.180, 0.022, 0.052, -0.012],
+      [0.080, 0.023, 0.060, -0.014], [-0.020, 0.022, 0.060, -0.015], [-0.150, 0.019, 0.050, -0.012], [-0.300, 0.015, 0.038, -0.006],
+      [-0.450, 0.012, 0.028, 0.000], [-0.600, 0.009, 0.020, 0.004], [-0.690, 0.006, 0.014, 0.006], [-0.710, 0.002, 0.004, 0.006]] },
+    rates: { ail: 32, ele: 22, rud: 35, crowAil: 25, crowFlap: 0, crowEle: 0, flapAil: 0 }
+  }
+];
+// Saumons arrondis : une section « round » devient des sous-sections en quart d'ellipse
+// (le bord d'attaque recule et le bord de fuite avance, comme un saumon moulé)
+function roundSections(secs) {
+  const out = []; let tw = 0;
+  for (const sec of secs) {
+    if (!sec.round) { out.push(sec); tw = sec.twist || 0; continue; }
+    const N = 7, L = sec.span, c0 = sec.c0, tw0 = tw, tw1 = sec.twist || 0;
+    let sP = 0, xP = 0, cP = c0;
+    for (let k = 1; k <= N; k++) {
+      const s = L * Math.sin(Math.PI / 2 * k / N);
+      const c = Math.max(c0 * 0.1, c0 * Math.sqrt(Math.max(0, 1 - (s / L) * (s / L))));
+      const x = (c0 - c) * 0.62 + s * Math.tan((sec.sweep || 0) * DEG), ds = s - sP;
+      out.push({ span: ds, c0: cP, c1: c, sweep: Math.atan((x - xP) / ds) / DEG, dih: sec.dih, twist: lerp(tw0, tw1, s / L),
+        ctrl: sec.ctrl && cP > c0 * 0.55 ? sec.ctrl : undefined, cf: sec.cf, sub: true });
+      sP = s; xP = x; cP = c;
+    }
+    tw = tw1;
+  }
+  return out;
+}
+GLIDERS.forEach(d => { d.wing.sections = roundSections(d.wing.sections); if (d.stab) d.stab.sections = roundSections(d.stab.sections); });
+const defArea = d => 2 * d.wing.sections.reduce((s, x) => s + x.span * (x.c0 + x.c1) / 2, 0);
+const defSpan = d => 2 * d.wing.sections.reduce((s, x) => s + x.span * Math.cos((x.dih || 0) * DEG), 0);
+
+function airfoilY(u, th, cam) {
+  const t = 5 * th * (0.2969 * Math.sqrt(u) - 0.126 * u - 0.3516 * u * u + 0.2843 * u * u * u - 0.1015 * u * u * u * u);
+  const c = 4 * cam * u * (1 - u);
+  return [c + t, c - t];
+}
+class GB {
+  constructor() { this.p = []; this.c = []; this.t = []; this.i = []; }
+  v(P, col, u = 0, w = 0) { this.p.push(P.x, P.y, P.z); this.c.push(col.r, col.g, col.b); this.t.push(u, w); return this.p.length / 3 - 1; }
+  tri(a, b, c) { this.i.push(a, b, c); }
+  quad(a, b, c, d) { this.i.push(a, b, c, a, c, d); }
+  geo() {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(this.c, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(this.t, 2)); g.setIndex(this.i);
+    const m = mergeVertices(g, 1e-6); g.dispose(); m.computeVertexNormals(); return m;
+  }
+}
+const WHITE = new THREE.Color(1, 1, 1);
+// Surface portante entre deux stations A et B (nS bandes en envergure, nU points de corde).
+// UV : x = fraction de demi-envergure (f0→f1), y = 0.5 + u/2 à l'extrados, 0.5 − u/2 à l'intrados
+function loft(gb, A, B, u0, u1, nU, nS, af, f01, origin, closeStart, closeEnd, cap) {
+  const us = [];
+  for (let k = 0; k <= nU; k++) { const t = k / nU; us.push(u0 + (u1 - u0) * (u0 === 0 ? (1 - Math.cos(Math.PI * t * 0.5)) : t)); }
+  const P = new V3(), st = { le: new V3(), chord: 0, n: A.n };
+  const stAt = s => { st.le.copy(A.le).lerp(B.le, s); st.chord = lerp(A.chord, B.chord, s); return st; };
+  const pt = (u, upper) => { const y = airfoilY(u, af.th, af.cam); P.copy(st.le); P.x -= u * st.chord; P.addScaledVector(st.n, (upper ? y[0] : y[1]) * st.chord); if (origin) P.sub(origin); return P; };
+  const R = {};
+  for (const upper of [true, false]) {
+    const rows = [];
+    for (let j = 0; j <= nS; j++) { const s = j / nS, fx = lerp(f01[0], f01[1], s); stAt(s); rows.push(us.map(u => gb.v(pt(u, upper), WHITE, fx, upper ? 0.5 + 0.5 * u : 0.5 - 0.5 * u))); }
+    for (let j = 0; j < nS; j++) for (let k = 0; k < nU; k++) gb.quad(rows[j][k], rows[j][k + 1], rows[j + 1][k + 1], rows[j + 1][k]);
+    R[upper ? 'u' : 'l'] = rows;
+  }
+  for (let j = 0; j < nS; j++) {
+    if (closeStart) gb.quad(R.u[j][0], R.l[j][0], R.l[j + 1][0], R.u[j + 1][0]);
+    if (closeEnd) gb.quad(R.u[j][nU], R.l[j][nU], R.l[j + 1][nU], R.u[j + 1][nU]);
+  }
+  if (cap) {
+    const ub = R.u[nS], lb = R.l[nS], ids = [...ub, ...lb.slice().reverse()];
+    stAt(1); const c = new V3(); us.forEach(u => { c.add(pt(u, true)); c.add(pt(u, false)); }); c.multiplyScalar(1 / (2 * us.length));
+    const ci = gb.v(c, WHITE, f01[1] - 0.002, 0.75);
+    for (let i = 0; i < ids.length; i++) gb.tri(ci, ids[i], ids[(i + 1) % ids.length]);
+  }
+}
+const _colCache = new Map();
+const COL = hex => { let c = _colCache.get(hex); if (!c) { c = new THREE.Color(hex); _colCache.set(hex, c); } return c; };
+// Texture de décoration : x = envergure, moitié haute = extrados, moitié basse = intrados (bords anti-crénelés)
+function makePaintTexture(paint) {
+  const W = 1024, H = 256, cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+  const ctx = cv.getContext('2d'), img = ctx.createImageData(W, H), d = img.data;
+  const rgb = h => h === 'carbon' ? null : [(h >> 16) & 255, (h >> 8) & 255, h & 255];
+  const top = rgb(paint.top), bot = rgb(paint.bottom), cw = [0, 0, 0];
+  const bands = (paint.bands || []).map(b => ({ a: b.a, b: b.b, slant: b.slant || 0, ct: b.top !== undefined ? rgb(b.top) : null, cb: b.bot !== undefined ? rgb(b.bot) : null }));
+  const ew = 1.2 / W;
+  for (let y = 0; y < H; y++) {
+    const tv = 1 - (y + 0.5) / H, upper = tv >= 0.5, u = upper ? (tv - 0.5) * 2 : (0.5 - tv) * 2;
+    for (let x = 0; x < W; x++) {
+      const f = (x + 0.5) / W, base = (upper ? top : bot) || carbonAt(x, y, 5, cw);
+      let r = base[0], g = base[1], b = base[2];
+      for (const bd of bands) {
+        const c = upper ? bd.ct : bd.cb; if (!c) continue;
+        const f2 = f - bd.slant * (u - 0.5);
+        const k = clamp((f2 - bd.a) / ew + 0.5, 0, 1) * clamp((bd.b - f2) / ew + 0.5, 0, 1);
+        if (k > 0) { r += (c[0] - r) * k; g += (c[1] - g) * k; b += (c[2] - b) * k; }
+      }
+      const i = (y * W + x) * 4; d[i] = r; d[i + 1] = g; d[i + 2] = b; d[i + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  if (paint.text) {   // texte le long de la corde, lisible depuis chaque côté (x texture = hauteur, y = corde)
+    // la texture est 5× plus dense en hauteur qu'en corde : on étire les lettres pour qu'elles gardent leurs proportions
+    ctx.fillStyle = paint.textColor || '#111'; ctx.font = 'bold 34px "Segoe UI", Arial, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    const tw = ctx.measureText(paint.text).width, sx = Math.min(1, 96 / tw);
+    for (const cy of [H * 0.25, H * 0.75]) { ctx.save(); ctx.translate(W * 0.40, cy); ctx.rotate(Math.PI / 2); ctx.scale(sx, 4.6); ctx.fillText(paint.text, 0, 0); ctx.restore(); }
+  }
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  return t;
+}
+// Tissu carbone sergé 2/2 : mèches alternées chaîne/trame avec reflet transversal (couleur sRGB 0-255)
+function carbonAt(x, y, tow, out) {
+  const ix = Math.floor(x / tow), iy = Math.floor(y / tow), fx = (x % tow) / tow, fy = (y % tow) / tow;
+  const warp = ((ix + iy) & 3) < 2, across = warp ? fx : fy;
+  const sheen = 0.55 + 0.45 * Math.sin(Math.PI * across);
+  const v = (warp ? 20 : 14) + 27 * sheen + (hash2(ix * 7 + (warp ? 0 : 3), iy) - 0.5) * 6;
+  out[0] = v; out[1] = v + 1; out[2] = v + 4;
+  return out;
+}
+let _carbonTex = null;
+function carbonTexture() {
+  if (_carbonTex) return _carbonTex;
+  const N = 256, cv = document.createElement('canvas'); cv.width = cv.height = N;
+  const ctx = cv.getContext('2d'), img = ctx.createImageData(N, N), d = img.data, c = [0, 0, 0];
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { carbonAt(x, y, 32, c); const i = (y * N + x) * 4; d[i] = c[0]; d[i + 1] = c[1]; d[i + 2] = c[2]; d[i + 3] = 255; }
+  ctx.putImageData(img, 0, 0);
+  _carbonTex = new THREE.CanvasTexture(cv); _carbonTex.colorSpace = THREE.SRGBColorSpace; _carbonTex.wrapS = _carbonTex.wrapT = THREE.RepeatWrapping; _carbonTex.anisotropy = 8;
+  return _carbonTex;
+}
+// matériau composite verni (vernis brillant par-dessus la peinture ou le carbone)
+const composite = o => new THREE.MeshPhysicalMaterial(Object.assign({ roughness: 0.5, metalness: 0.0, clearcoat: 0.45, clearcoatRoughness: 0.14, envMapIntensity: 0.75, side: THREE.DoubleSide }, o));
+// profil de fuselage : interpolation de Hermite (fonction de x, sans dépassement en x)
+function hermite(xs, ys) {
+  const n = xs.length;
+  const m = ys.map((y, i) => i === 0 ? (ys[1] - ys[0]) / (xs[1] - xs[0]) : i === n - 1 ? (ys[n - 1] - ys[n - 2]) / (xs[n - 1] - xs[n - 2]) : (ys[i + 1] - ys[i - 1]) / (xs[i + 1] - xs[i - 1]));
+  return x => {
+    let i = 0; while (i < n - 2 && x > xs[i + 1]) i++;
+    const h = xs[i + 1] - xs[i], t = clamp((x - xs[i]) / h, 0, 1), t2 = t * t, t3 = t2 * t;
+    return (2 * t3 - 3 * t2 + 1) * ys[i] + (t3 - 2 * t2 + t) * h * m[i] + (-2 * t3 + 3 * t2) * ys[i + 1] + (t3 - t2) * h * m[i + 1];
+  };
+}
+function hingePoint(st, h, af) { const p = st.le.clone(); p.x -= h * st.chord; p.addScaledVector(st.n, 4 * af.cam * h * (1 - h) * st.chord); return p; }
+
+const CO = { cl: 0, cd: 0, cm: 0 };
+function coeffs(p, alpha, delta, spoil) {
+  let a = alpha;
+  if (a > Math.PI) a -= 2 * Math.PI; else if (a < -Math.PI) a += 2 * Math.PI;
+  // gouverne : efficacité qui sature au-delà de ~25°, et un volet braqué augmente le CL max
+  const dc = clamp(delta, -0.45, 0.45), dl = dc + 0.05 * (delta - dc);
+  let ae = a - p.a0 + 0.26 * Math.tanh(p.tau * dl / 0.26);
+  if (ae > Math.PI) ae -= 2 * Math.PI; else if (ae < -Math.PI) ae += 2 * Math.PI;
+  const x = Math.abs(ae), sg = ae >= 0 ? 1 : -1;
+  const cmx = ae >= 0 ? p.clmax + 1.6 * p.cf * Math.sin(clamp(delta, 0, 0.9)) : p.clmin + 1.6 * p.cf * Math.sin(clamp(-delta, 0, 0.9));
+  const asl = cmx / p.a;
+  let cl, st = 0;
+  if (x < 0.75 * asl) cl = p.a * x;
+  else if (x < 1.25 * asl) { const u = (x - 0.75 * asl) / (0.5 * asl); cl = cmx * (0.75 + 0.5 * u - 0.25 * u * u); }
+  else { st = sm01((x - 1.25 * asl) / 0.08); cl = lerp(cmx, 1.05 * Math.sin(2 * x), st); }
+  cl *= sg;
+  if (spoil > 0) cl *= (1 - 0.45 * spoil);
+  const sn = Math.sin(ae);
+  let cd = p.cd0 * (1 + 0.5 * (cl - 0.35) * (cl - 0.35)) + (1 - st) * cl * cl / (Math.PI * p.e * p.AR) + st * 1.2 * sn * sn;
+  if (p.cf) { const sd = Math.sin(delta); cd += p.cf * 1.0 * sd * sd; }
+  cd += spoil * 0.09;
+  CO.cl = cl; CO.cd = cd;
+  CO.cm = (1 - st) * (p.cm0 + p.cmd * dc) - st * 0.3 * sn;
+  return CO;
+}
+
+const FMK = ['camF', 'camA', 'ele', 'ailRate', 'eleRate', 'snap'];
+const FM_NAMES = ['Vitesse', 'Normal', 'Thermique'];
+function defaultModes(g) {
+  const hasFlap = g.panels.some(p => p.dkey === 'flapR'), hasAil = g.panels.some(p => p.dkey === 'ailR' || p.dkey === 'elevR');
+  const m = [
+    { camF: hasFlap ? -1.5 : 0, camA: hasAil ? -1 : 0, ele: 0, ailRate: 100, eleRate: 85, snap: 0 },
+    { camF: 0, camA: 0, ele: 0, ailRate: 100, eleRate: 100, snap: 0 },
+    { camF: hasFlap ? 4 : 0, camA: hasAil ? 2.5 : 0, ele: 0, ailRate: 110, eleRate: 110, snap: 0 }];
+  m[0].ele = g.modeEle(m[0], 1.35); m[2].ele = g.modeEle(m[2], 0.85);
+  return m;
+}
+const _v1 = new V3(), _v2 = new V3(), _r = new V3(), _n = new V3(), _ww = new V3(), _vp = new V3(), _vt = new V3(), _fc = new V3();
+const _qi = new THREE.Quaternion(), _F = new V3(), _M = new V3(), _Fw = new V3(), ZERO = new V3();
+const X_AXIS = new V3(1, 0, 0);
+
+class Glider {
+  constructor(def, ballastPct) {
+    this.def = def;
+    this.mass = def.mass * (1 + (ballastPct || 0) / 100);
+    this.panels = []; this.cpts = []; this.pivots = []; this.massPts = [];
+    this.d = { ailL: 0, ailR: 0, flapL: 0, flapR: 0, ele: 0, rud: 0, elevL: 0, elevR: 0, vtL: 0, vtR: 0, spoiler: 0 };
+    this.root = new THREE.Group(); this.body = new THREE.Group(); this.root.add(this.body);
+    this.mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.38, metalness: 0.0, side: THREE.DoubleSide });
+    this.pos = new V3(); this.vel = new V3(); this.q = new THREE.Quaternion(); this.w = new V3();
+    this.wbC = new V3(); this.windW = new V3();
+    this.onGround = false; this.airspeed = 0; this.alpha = 0; this.impact = 0; this.crashed = false; this.hagC = 100; this.trimDelta = 0;
+    this.fmc = { camF: 0, camA: 0, ele: 0, ailRate: 100, eleRate: 100, snap: 0 };   // mode de vol courant (valeurs lissées)
+    this.setRates();
+    this.build();
+    this.placeCG();
+    this.computeInertia();
+    this.trim();
+    // contact sol : ressort + amortissement quasi critique, calculé point par point (masse effective)
+    this.kC = 5000 * this.mass; this.mu = 0.55;
+    this.cD = this.cpts.map(c => {
+      const me = 1 / (1 / this.mass + c.z * c.z / this.I.x + c.x * c.x / this.I.z);
+      return Math.min(1.8 * Math.sqrt(this.kC * me), me * 500);
+    });
+  }
+  setRates() {
+    const r = this.def.rates, s = S.rates;
+    this.R = { ail: r.ail * DEG * s.ail / 100, ele: r.ele * DEG * s.ele / 100, rud: r.rud * DEG * s.rud / 100, crowAil: r.crowAil * DEG, crowFlap: r.crowFlap * DEG, crowEle: this.crowEleAuto !== undefined ? this.crowEleAuto : r.crowEle * DEG, flapAil: r.flapAil * DEG * s.ail / 100, motorEle: (this.def.motor ? this.def.motor.eleMix || 0 : 0) * DEG };
+  }
+  addMesh(gb, parent, mat) { const m = new THREE.Mesh(gb.geo(), mat || this.mat); m.castShadow = true; (parent || this.body).add(m); return m; }
+  paintMat(paint) {   // un matériau texturé par schéma de peinture (aile, empennage, dérive)
+    this._pm = this._pm || new Map();
+    if (!this._pm.has(paint)) this._pm.set(paint, composite({ map: makePaintTexture(paint) }));
+    return this._pm.get(paint);
+  }
+  addSurface(sd, af, kind, sides, paint, rootFn) {
+    const vertical = kind === 'fin' || kind === 'winglet';
+    let areaTotal = 0, halfSpan = 0;
+    const here = [], total = sd.sections.reduce((s, x) => s + x.span, 0);
+    for (const side of sides) {
+      const root = rootFn ? rootFn(side) : new V3(...sd.root);
+      if (!rootFn && side < 0) root.z = -root.z;
+      let le = root.clone(), c0 = sd.sections[0].c0, tw0 = 0, acc = 0;
+      sd.sections.forEach((sec, si) => {
+        const dih = (sec.dih || 0) * DEG;
+        const dir = vertical ? new V3(0, 1, 0) : new V3(0, Math.sin(dih), side * Math.cos(dih));
+        const n = vertical ? new V3(0, 0, 1) : new V3(0, Math.cos(dih), -side * Math.sin(dih));
+        const leB = le.clone().addScaledVector(dir, sec.span); leB.x -= sec.span * Math.tan((sec.sweep || 0) * DEG);
+        const c1 = sec.c1, tw1 = sec.twist || 0;
+        const sVec = vertical ? new V3(0, 1, 0) : (side > 0 ? dir.clone() : dir.clone().negate());
+        const nVec = new V3().crossVectors(sVec, X_AXIS);
+        let dkey = null, tau = 0, cf = 0, cmd = 0;
+        if (sec.ctrl && sec.ctrl !== 'spoiler') {
+          const role = sec.ctrl;
+          dkey = role === 'ail' ? (side > 0 ? 'ailR' : 'ailL') : role === 'flap' ? (side > 0 ? 'flapR' : 'flapL') : role === 'elevon' ? (side > 0 ? 'elevR' : 'elevL')
+            : role === 'vtail' ? (side > 0 ? 'vtR' : 'vtL') : role === 'ele' ? 'ele' : 'rud';
+          cf = sec.cf; const th = Math.acos(2 * cf - 1);
+          tau = 0.85 * (1 - (th - Math.sin(th)) / Math.PI);
+          cmd = -0.5 * Math.sin(th) * (1 - Math.cos(th)) * 0.8;
+        }
+        const k = vertical || sec.sub ? 1 : 2, isTipSec = si === sd.sections.length - 1;
+        for (let j = 0; j < k; j++) {
+          const m = (j + 0.5) / k, ch = lerp(c0, c1, m);
+          const pos = le.clone().lerp(leB, m); pos.x -= 0.25 * ch;
+          const p = {
+            pos, s: sVec, n: nVec, area: ch * sec.span / k, chord: ch, inc: ((sd.inc || 0) + lerp(tw0, tw1, m)) * DEG,
+            a0: af.a0, clmax: af.clmax * (kind === 'wing' && isTipSec ? 1 + (Math.random() - 0.5) * 0.04 : 1), clmin: af.clmin, cd0: af.cd0, cm0: af.cm0, e: af.e,
+            dkey, tau, cf, cmd, spoil: sec.ctrl === 'spoiler', isWing: kind === 'wing', isTail: kind === 'stab', side,
+            wb: new V3(), cl: 0, AR: 1, a: 1, kind
+          };
+          this.panels.push(p); here.push(p); areaTotal += p.area;
+        }
+        // visuel
+        const A = { le: le.clone(), chord: c0, n }, B = { le: leB.clone(), chord: c1, n };
+        const isTip = si === sd.sections.length - 1;
+        const f01 = [acc / total, (acc + sec.span) / total], pm = this.paintMat(paint);
+        const nS = Math.max(2, Math.ceil(sec.span / 0.03));
+        if (dkey) {
+          const h = 1 - cf;
+          const gb = new GB(); loft(gb, A, B, 0, h, 20, nS, af, f01, null, false, true, isTip); this.addMesh(gb, null, pm);
+          const hA = hingePoint(A, h, af), hB = hingePoint(B, h, af);
+          const gb2 = new GB(); loft(gb2, A, B, h, 1, 6, nS, af, f01, hA, true, false, isTip);
+          const pivot = new THREE.Group(); pivot.position.copy(hA);
+          const axis = hB.clone().sub(hA).normalize(); if (vertical ? axis.y < 0 : axis.z < 0) axis.negate();
+          this.addMesh(gb2, pivot, pm); this.body.add(pivot);
+          this.pivots.push({ g: pivot, axis, dkey, mult: 1 });
+        } else {
+          const gb = new GB(); loft(gb, A, B, 0, 1, 24, nS, af, f01, null, false, false, isTip); this.addMesh(gb, null, pm);
+          if (sec.ctrl === 'spoiler') {
+            const f0 = 0.25, f1 = 0.75, u0 = 0.36, u1 = 0.50;
+            const sp = (f, u) => { const st = { le: A.le.clone().lerp(B.le, f), chord: lerp(c0, c1, f), n }; const y = airfoilY(u, af.th, af.cam)[0]; const P = st.le.clone(); P.x -= u * st.chord; P.addScaledVector(n, y * st.chord + 0.002); return P; };
+            const p00 = sp(f0, u0), p10 = sp(f1, u0), p01 = sp(f0, u1), p11 = sp(f1, u1);
+            const gbs = new GB(), col = COL(this.def.paint.spoiler || this.def.paint.fin || 0xff4b1f);
+            const a = gbs.v(new V3(), col), b = gbs.v(p10.clone().sub(p00), col), c = gbs.v(p11.clone().sub(p00), col), d = gbs.v(p01.clone().sub(p00), col);
+            gbs.quad(a, b, c, d);
+            const pivot = new THREE.Group(); pivot.position.copy(p00);
+            const axis = p10.clone().sub(p00).normalize(); if (axis.z < 0) axis.negate();
+            this.addMesh(gbs, pivot); this.body.add(pivot);
+            this.pivots.push({ g: pivot, axis, dkey: 'spoiler', mult: -70 * DEG });
+          }
+        }
+        le = leB; c0 = c1; tw0 = tw1; acc += sec.span;
+      });
+      halfSpan = acc;
+      if (kind === 'wing') { this.tipLE = this.tipLE || {}; this.tipLE[side] = le.clone(); this.tipChord = c0; }
+      if (kind === 'fin') this.finTop = le.clone();
+      if (kind === 'stab') { this.stabTip = this.stabTip || {}; this.stabTip[side] = le.clone(); this.stabTip[side].x -= 0.5 * c0; }
+      if (kind === 'winglet') { this.wlTop = this.wlTop || {}; this.wlTop[side] = le.clone(); }
+    }
+    let AR;
+    if (vertical) AR = 1.6 * halfSpan * halfSpan / (areaTotal / sides.length);
+    else AR = (2 * halfSpan) * (2 * halfSpan) / areaTotal;
+    const a = 2 * Math.PI * AR / (2 + Math.sqrt(AR * AR + 4));
+    for (const p of here) { p.AR = AR; p.a = a; }
+    return { halfSpan, area: areaTotal, AR };
+  }
+  build() {
+    const def = this.def, P = def.paint;
+    const finPaint = { top: P.fin || P.top, bottom: P.fin || P.top, bands: P.finBands, text: P.finText, textColor: P.finTextColor };
+    const wi = this.addSurface(def.wing, def.airfoil, 'wing', [1, -1], P);
+    this.span = defSpan(def); this.Sw = wi.area; this.ARw = wi.AR; this.mac = this.Sw / this.span;
+    this.c0 = def.wing.sections[0].c0;
+    this.dwk = 2 / (Math.PI * this.ARw);
+    if (def.stab) this.addSurface(def.stab, TAIL_AF, 'stab', [1, -1], P.tail || P);
+    if (def.fin) this.addSurface(def.fin, TAIL_AF, 'fin', [0], finPaint);
+    if (def.winglet) this.addSurface(def.winglet, TAIL_AF, 'winglet', [1, -1], finPaint, side => this.tipLE[side].clone());
+    this.hasAil = this.panels.some(p => p.dkey === 'ailR' || p.dkey === 'elevR');
+    this.hasVtail = this.panels.some(p => p.dkey === 'vtR');
+    // ---- fuselage : sections super-elliptiques lissées, verrière, cône de nez ----
+    const f = def.fuse, st = f.st;
+    const xs = st.map(s => s[0]).reverse();
+    const fw = hermite(xs, st.map(s => s[1]).reverse()), fh = hermite(xs, st.map(s => s[2]).reverse()), fy = hermite(xs, st.map(s => s[3]).reverse());
+    const xN = st[0][0], xT = st[st.length - 1][0], L = xN - xT, NS = 110, NR = 32, ex = 2 / (f.sq || 2.6);
+    const smp = [];
+    for (let i = 0; i <= NS; i++) { const x = xN - L * (0.5 - 0.5 * Math.cos(Math.PI * i / NS)); smp.push({ x, w: Math.max(fw(x), 0.0015), h: Math.max(fh(x), 0.0015), y: fy(x) }); }
+    this.fuseAt = x => { const xx = clamp(x, xT, xN); return { w: Math.max(fw(xx), 0.0015), h: Math.max(fh(xx), 0.0015), y: fy(xx) }; };
+    const base = COL(f.color), can = COL(f.canopyColor || 0x0b1118), nose = COL(f.noseColor || f.color);
+    const cx0 = f.carbonFrom !== undefined ? f.carbonFrom : -1e9;   // en arrière de cette abscisse : carbone apparent
+    // anneaux (seam en dessous : j = 0 ↔ angle −90°)
+    const ringPts = smp.map(s => {
+      const pts = [];
+      for (let j = 0; j <= NR; j++) {
+        const a = -Math.PI / 2 + j / NR * Math.PI * 2, ca = Math.cos(a), sa = Math.sin(a);
+        const px = Math.sign(ca) * Math.pow(Math.abs(ca), ex), py = Math.sign(sa) * Math.pow(Math.abs(sa), ex);
+        let y = s.y + py * s.h, col = base;
+        if (f.canopy && s.x <= f.canopy[0] && s.x >= f.canopy[1] && py > 0) {
+          const t = (s.x - f.canopy[1]) / (f.canopy[0] - f.canopy[1]);
+          y += (f.bulge || 0) * Math.pow(Math.sin(Math.PI * Math.pow(t, 0.8)), 0.7) * py * py;
+          if (py > 0.3) col = can;
+        }
+        if (f.noseTo !== undefined && s.x > f.noseTo) col = nose;
+        pts.push({ p: new V3(s.x, y, px * s.w), col, perim: j / NR * Math.PI * (s.w + s.h) });
+      }
+      return pts;
+    });
+    const kC = smp.findIndex(s => s.x < cx0);              // premier anneau en carbone
+    const iEnd = kC < 0 ? smp.length - 1 : kC;
+    const mkPart = (i0, i1, carbon) => {
+      const gb = new GB();
+      const rows = [];
+      for (let i = i0; i <= i1; i++) rows.push(ringPts[i].map(q => gb.v(q.p, carbon ? WHITE : q.col, (xN - smp[i].x) / 0.05, q.perim / 0.05)));
+      for (let i = 0; i < rows.length - 1; i++) for (let j = 0; j < NR; j++) gb.quad(rows[i][j], rows[i + 1][j], rows[i + 1][j + 1], rows[i][j + 1]);
+      const capAt = (ri, si, col) => { const s = smp[si], c = gb.v(new V3(s.x, s.y, 0), col, 0, 0); for (let j = 0; j < NR; j++) gb.tri(c, rows[ri][j], rows[ri][j + 1]); };
+      if (i0 === 0) capAt(0, 0, nose);
+      if (i1 === smp.length - 1) capAt(rows.length - 1, smp.length - 1, carbon ? WHITE : base);
+      return gb;
+    };
+    this.fuseMat = composite({ vertexColors: true, roughness: 0.35 });
+    const fm = new THREE.Mesh(mkPart(0, iEnd, false).geo(), this.fuseMat); fm.castShadow = true; this.body.add(fm);
+    if (f.canopy) {
+      const gbC = new GB(), rows = [], jA = Math.round(NR * 0.30), jB = Math.round(NR * 0.70);
+      smp.forEach((sm, i) => {
+        if (sm.x > f.canopy[0] || sm.x < f.canopy[1]) return;
+        const row = [];
+        for (let j = jA; j <= jB; j++) { const q = ringPts[i][j].p, c = new V3(sm.x, sm.y, 0), o = q.clone().sub(c).normalize().multiplyScalar(0.0007); row.push(gbC.v(q.clone().add(o), WHITE)); }
+        rows.push(row);
+      });
+      for (let i = 0; i < rows.length - 1; i++) for (let j = 0; j < rows[i].length - 1; j++) gbC.quad(rows[i][j], rows[i + 1][j], rows[i + 1][j + 1], rows[i][j + 1]);
+      if (rows.length > 1) {
+        const glass = new THREE.MeshPhysicalMaterial({ color: 0x0b1620, roughness: 0.04, metalness: 0.1, clearcoat: 1, clearcoatRoughness: 0.02, envMapIntensity: 1.8, side: THREE.DoubleSide });
+        const cm = new THREE.Mesh(gbC.geo(), glass); this.body.add(cm);
+      }
+    }
+    if (kC > 0) {
+      const cm = new THREE.Mesh(mkPart(kC - 1 >= 0 ? kC : 0, smp.length - 1, true).geo(), composite({ map: carbonTexture(), roughness: 0.38, metalness: 0.15, clearcoat: 1.0, clearcoatRoughness: 0.06 }));
+      cm.castShadow = true; this.body.add(cm);
+    }
+    // moteur électrique : cône d'hélice + hélice repliable
+    if (def.motor) {
+      const r0 = smp[0].w, spin = new THREE.Mesh(new THREE.ConeGeometry(r0 * 1.02, 0.035, 18), composite({ color: 0xd8d8d8, metalness: 0.6, roughness: 0.25 }));
+      spin.rotation.z = -Math.PI / 2; spin.position.set(xN + 0.0175, smp[0].y, 0); spin.castShadow = true; this.body.add(spin);
+      const hub = new THREE.Group(); hub.position.set(xN + 0.004, smp[0].y, 0); this.body.add(hub);
+      const bladeG = new THREE.BoxGeometry(0.004, def.motor.prop, 0.016); bladeG.translate(0, def.motor.prop / 2, 0);
+      const bm = new THREE.MeshStandardMaterial({ color: 0x151515, roughness: 0.5 });
+      this.blades = [1, -1].map(sg => { const hinge = new THREE.Group(); hinge.position.set(0, sg * r0 * 0.9, 0); hinge.rotation.x = sg > 0 ? 0 : Math.PI; const b = new THREE.Mesh(bladeG, bm); b.castShadow = true; hinge.add(b); hub.add(hinge); return { hinge, sg }; });
+      this.propHub = hub; this.fold = 1;
+    }
+    if (def.peg) { // clé de lancer DLG au bout de l'aile gauche
+      const pg = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, 0.035, 8), new THREE.MeshStandardMaterial({ color: 0x222222, roughness: 0.4 }));
+      const t = this.tipLE[-1].clone(); t.x -= 0.03; t.y += 0.015; pg.position.copy(t); this.body.add(pg);
+    }
+    // aérodynamique du fuselage (traînée frontale, maître-couple latéral et son centre)
+    let side = 0, sideX = 0, per = 0, maxA = 0;
+    for (let i = 0; i < smp.length - 1; i++) {
+      const a = smp[i], b = smp[i + 1], dx = a.x - b.x, h = (a.h + b.h) / 2, w = (a.w + b.w) / 2, xm = (a.x + b.x) / 2;
+      side += 2 * h * dx; sideX += 2 * h * dx * xm; per += Math.PI * (w + h) * dx; maxA = Math.max(maxA, Math.PI * w * h);
+    }
+    this.fz = { cdaF: 0.10 * maxA + 0.0035 * per, cdaS: side * 0.9, xs: sideX / side };
+    this.noseX = xN;
+    // points de contact
+    const c = this.cpts, at = x => this.fuseAt(x);
+    const n0 = at(xN - 0.012); c.push(new V3(xN - 0.008, n0.y - n0.h * 0.4, 0));
+    const be = at(-0.35 * this.c0); c.push(new V3(-0.35 * this.c0, be.y - be.h, 0));
+    const xc = f.canopy ? (f.canopy[0] + f.canopy[1]) / 2 : xN * 0.5, ct = at(xc); c.push(new V3(xc, ct.y + ct.h + (f.bulge || 0), 0));
+    const tl = at(xT + 0.01); c.push(new V3(xT + 0.01, tl.y - tl.h, 0));
+    for (const s of [1, -1]) { const t = this.tipLE[s].clone(); t.x -= 0.5 * this.tipChord; c.push(t); }
+    if (this.finTop) c.push(this.finTop.clone());
+    if (this.stabTip) { c.push(this.stabTip[1].clone()); c.push(this.stabTip[-1].clone()); }
+    if (this.wlTop) { c.push(this.wlTop[1].clone()); c.push(this.wlTop[-1].clone()); c.push(new V3(-this.c0, 0, 0)); }
+    // masses (pour l'inertie)
+    const wingM = this.mass * (def.winglet ? 0.72 : 0.42), tailM = def.stab ? this.mass * 0.08 : 0, fuseM = this.mass - wingM - tailM;
+    const wp = this.panels.filter(p => p.isWing), tp = this.panels.filter(p => !p.isWing);
+    // masse de l'aile proportionnelle à surface × corde : plus lourde à l'emplanture (clé, longeron, servos)
+    const wa = wp.reduce((s, p) => s + p.area * p.chord, 0), ta = tp.reduce((s, p) => s + p.area, 0);
+    wp.forEach(p => this.massPts.push({ p: p.pos, m: wingM * p.area * p.chord / wa }));
+    if (tailM > 0) tp.forEach(p => this.massPts.push({ p: p.pos, m: tailM * p.area / ta }));
+    this.massPts.push({ p: new V3(xN - L * 0.18, 0, 0), m: fuseM * 0.4 }, { p: new V3(-0.3 * this.c0, 0, 0), m: fuseM * 0.4 }, { p: new V3(xT, 0, 0), m: fuseM * 0.2 });
+  }
+  placeCG() {
+    for (const p of this.panels) p.wb.set(0, 0, 0);
+    this.wbC.set(0, 0, 0);
+    const V = 12, vb = new V3();
+    const res = al => { vb.set(V * Math.cos(al), -V * Math.sin(al), 0); this.aero(vb, ZERO, _F, _M); return [_F.x * Math.sin(al) + _F.y * Math.cos(al), _M.z]; };
+    const [L1, M1] = res(1 * DEG), [L2, M2] = res(4 * DEG);
+    const xnp = (M2 - M1) / (L2 - L1);
+    const dx = -this.def.margin * this.mac - xnp;
+    const moved = new Set();
+    const mv = v => { if (!moved.has(v)) { v.x += dx; moved.add(v); } };
+    this.panels.forEach(p => mv(p.pos)); this.cpts.forEach(mv); this.massPts.forEach(m => mv(m.p));
+    this.fz.xs += dx; this.body.position.x = dx; this.cgShift = dx;
+  }
+  computeInertia() {
+    let ix = 0, iy = 0, iz = 0;
+    for (const { p, m } of this.massPts) { ix += m * (p.y * p.y + p.z * p.z); iy += m * (p.x * p.x + p.z * p.z); iz += m * (p.x * p.x + p.y * p.y); }
+    this.I = new V3(Math.max(ix, 1e-3), Math.max(iy, 1e-3), Math.max(iz, 1e-3));
+  }
+  trim() {
+    const Vt = this.def.trimSpeed * Math.sqrt(this.mass / this.def.mass), W = this.mass * G, vb = new V3();
+    const tp = this.panels.filter(p => p.kind === 'stab');   // stab classique ou empennage en V : calage
+    const base = tp.map(p => p.inc);
+    const Z = { ail: 0, ele: 0, rud: 0, crow: 0 };
+    // empennage classique : calage du stab ; aile volante : réflexe des élevons
+    const setT = tp.length ? (t => tp.forEach((p, i) => p.inc = base[i] + t)) : (t => { this.trimDelta = t; this.mix(Z); });
+    const LM = al => { vb.set(Vt * Math.cos(al), -Vt * Math.sin(al), 0); this.aero(vb, ZERO, _F, _M); return [_F.x * Math.sin(al) + _F.y * Math.cos(al), _M.z]; };
+    const solveAl = () => { let lo = -6 * DEG, hi = 16 * DEG; for (let i = 0; i < 40; i++) { const m = (lo + hi) / 2; if (LM(m)[0] > W) hi = m; else lo = m; } return (lo + hi) / 2; };
+    const mom = t => { setT(t); const al = solveAl(); return [LM(al)[1], al]; };
+    let lo = -14 * DEG, hi = 14 * DEG, al = 0;
+    for (let i = 0; i < 40; i++) { const m = (lo + hi) / 2; const [mm, a] = mom(m); al = a; if (mm > 0) lo = m; else hi = m; }
+    this.trimInc = (lo + hi) / 2; setT(this.trimInc); this.trimAlpha = solveAl(); this.trimV = Vt;
+    // compensation automatique du crow à la profondeur (comme un mixage bien réglé sur la radio)
+    // (équilibre à la même assiette qu'en vol normal : le moment ne dépend pas de la vitesse, seule la vitesse d'approche baisse)
+    if (tp.length && (this.R.crowFlap > 0 || this.R.crowAil > 0 || this.panels.some(p => p.spoil))) {
+      const C1 = { ail: 0, ele: 0, rud: 0, crow: 1 }, al = this.trimAlpha;
+      let clo = -15 * DEG, chi = 15 * DEG;
+      for (let i = 0; i < 30; i++) { const c = (clo + chi) / 2; this.R.crowEle = c; this.mix(C1); if (LM(al)[1] > 0) clo = c; else chi = c; }
+      this.crowEleAuto = (clo + chi) / 2; this.R.crowEle = this.crowEleAuto;
+      this.mix(Z);
+    }
+  }
+  mix(inp) {
+    const d = this.d, R = this.R, M = this.fmc, crow = inp.crow;
+    const a = clamp(inp.ail * M.ailRate / 100, -1.5, 1.5), e = clamp(inp.ele * M.eleRate / 100, -1.5, 1.5);
+    let r = inp.rud + S.ailRud / 100 * a;
+    if (!this.hasAil) r += a;
+    r = clamp(r, -1, 1);
+    const diff = this.def.diff || 0, ad = x => x > 0 ? x * (1 - diff) : x;
+    d.ailR = ad(-a * R.ail) - crow * R.crowAil; d.ailL = ad(a * R.ail) - crow * R.crowAil;
+    d.flapR = -a * R.flapAil + crow * R.crowFlap; d.flapL = a * R.flapAil + crow * R.crowFlap;
+    const mE = this.motorOn ? R.motorEle : 0;   // mixage moteur → profondeur (piqué en montée)
+    d.ele = -e * R.ele + crow * R.crowEle + mE;
+    d.rud = r * R.rud;
+    // empennage en V (papillon) : chaque gouverne = profondeur ± dérive
+    d.vtR = -e * R.ele + crow * R.crowEle + mE + r * R.rud; d.vtL = -e * R.ele + crow * R.crowEle + mE - r * R.rud;
+    d.elevR = -a * R.ail - e * R.ele + this.trimDelta; d.elevL = a * R.ail - e * R.ele + this.trimDelta;
+    d.spoiler = crow;
+    // mode de vol : carrossage volets / ailerons (+ = bord de fuite bas), compensation profondeur, snap-flap à cabrer
+    const sn = Math.max(0, e) * M.snap * DEG, cF = M.camF * DEG + sn, cA = M.camA * DEG + sn * 0.6, cE = M.ele * DEG;
+    d.flapR += cF; d.flapL += cF; d.ailR += cA; d.ailL += cA; d.elevR += cA + cE; d.elevL += cA + cE;
+    d.ele += cE; d.vtR += cE; d.vtL += cE;
+    if (this.tow) { const lp = -2 * DEG; d.ele += lp; d.vtR += lp; d.vtL += lp; d.elevR += lp; d.elevL += lp; }   // mode « lancement » au sandow : 2° à cabrer
+  }
+  blendModes(dt) {   // transition douce entre modes (comme le « fade » des radios)
+    const t = S.fm[this.def.id] && S.fm[this.def.id][S.fmIdx]; if (!t) return;
+    const k = Math.min(1, dt * 4); for (const key of FMK) this.fmc[key] += ((t[key] ?? this.fmc[key]) - this.fmc[key]) * k;
+  }
+  modeEle(mode, kV) {   // compensation de profondeur pour voler à kV × la vitesse de trim avec ce carrossage
+    const V = this.trimV * kV, W = this.mass * G, vb = new V3(), Z = { ail: 0, ele: 0, rud: 0, crow: 0 };
+    for (const p of this.panels) p.wb.set(0, 0, 0); this.wbC.set(0, 0, 0);
+    const saved = this.fmc, wasMotor = this.motorOn; this.motorOn = false;
+    const LM = al => { vb.set(V * Math.cos(al), -V * Math.sin(al), 0); this.aero(vb, ZERO, _F, _M); return [_F.x * Math.sin(al) + _F.y * Math.cos(al), _M.z]; };
+    const solveAl = () => { let lo = -8 * DEG, hi = 18 * DEG; for (let i = 0; i < 36; i++) { const m = (lo + hi) / 2; if (LM(m)[0] > W) hi = m; else lo = m; } return (lo + hi) / 2; };
+    let lo = -8, hi = 8;
+    for (let i = 0; i < 26; i++) { const c = (lo + hi) / 2; this.fmc = { ...mode, ele: c }; this.mix(Z); if (LM(solveAl())[1] > 0) lo = c; else hi = c; }
+    this.fmc = saved; this.motorOn = wasMotor; this.mix(Z);
+    return Math.round((lo + hi) / 2 * 10) / 10;
+  }
+  panelForce(p, vb, w, F, M, eps) {
+    const r = p.pos, s = p.s, n = p.n;
+    const vx = vb.x + (w.y * r.z - w.z * r.y) - p.wb.x;
+    const vy = vb.y + (w.z * r.x - w.x * r.z) - p.wb.y;
+    const vz = vb.z + (w.x * r.y - w.y * r.x) - p.wb.z;
+    const vs = vx * s.x + vy * s.y + vz * s.z;
+    const px = vx - vs * s.x, py = vy - vs * s.y, pz = vz - vs * s.z;
+    const V2 = px * px + py * py + pz * pz;
+    if (V2 < 1e-4) { p.cl = 0; return; }
+    const V = Math.sqrt(V2);
+    const vn = px * n.x + py * n.y + pz * n.z;
+    const alpha = Math.atan2(-vn, px) + p.inc - eps;
+    const delta = p.dkey ? this.d[p.dkey] : 0;
+    const co = coeffs(p, alpha, delta, p.spoil ? this.d.spoiler : 0);
+    p.cl = co.cl;
+    const q = 0.5 * RHO * V2 * p.area;
+    const lx = (s.y * pz - s.z * py) / V, ly = (s.z * px - s.x * pz) / V, lz = (s.x * py - s.y * px) / V;
+    const fx = q * (co.cl * lx - co.cd * px / V), fy = q * (co.cl * ly - co.cd * py / V), fz = q * (co.cl * lz - co.cd * pz / V);
+    const fs = -0.5 * RHO * Math.abs(vs) * vs * p.area * 0.008;
+    F.x += fx + fs * s.x; F.y += fy + fs * s.y; F.z += fz + fs * s.z;
+    const qc = q * p.chord * co.cm;
+    M.x += r.y * fz - r.z * fy + qc * s.x;
+    M.y += r.z * fx - r.x * fz + qc * s.y;
+    M.z += r.x * fy - r.y * fx + qc * s.z;
+  }
+  aero(vb, w, F, M) {
+    F.set(0, 0, 0); M.set(0, 0, 0);
+    let clw = 0, aw = 0;
+    const P = this.panels;
+    for (let i = 0; i < P.length; i++) { const p = P[i]; if (p.isTail) continue; this.panelForce(p, vb, w, F, M, 0); if (p.isWing) { clw += p.cl * p.area; aw += p.area; } }
+    const eps = aw > 0 ? clamp(this.dwk * clw / aw, -0.15, 0.15) : 0;
+    for (let i = 0; i < P.length; i++) { const p = P[i]; if (p.isTail) this.panelForce(p, vb, w, F, M, eps); }
+    const f = this.fz;
+    const vx = vb.x - this.wbC.x, vy = vb.y - this.wbC.y, vz = vb.z - this.wbC.z;
+    const k = 0.5 * RHO * Math.sqrt(vx * vx + vy * vy + vz * vz);
+    const fx = -k * f.cdaF * vx, fy = -k * f.cdaS * vy * 0.6, fz = -k * f.cdaS * vz;
+    F.x += fx; F.y += fy; F.z += fz;
+    M.y += -f.xs * fz; M.z += f.xs * fy;
+  }
+  step(dt, t) {
+    const q = this.q, qi = _qi.copy(q).invert(), pos = this.pos;
+    windBase(pos.x, pos.y, pos.z);
+    this.hagC = WB.hag; this.lee = WB.lee;
+    const ta = WB.turbA, vf = WB.vf;
+    for (let i = 0; i < this.panels.length; i++) {
+      const p = this.panels[i];
+      _v1.copy(p.pos).applyQuaternion(q).add(pos);
+      turbAt(_v1.x, _v1.y, _v1.z, t, ta, TB);
+      const up = thermalLift(_v1.x, _v1.y, _v1.z);
+      p.wb.set(WB.x + TB[0], WB.y + TB[1] * vf + up, WB.z + TB[2]).applyQuaternion(qi);
+    }
+    turbAt(pos.x, pos.y, pos.z, t, ta, TB);
+    this.windW.set(WB.x + TB[0], WB.y + TB[1] * vf + thermalLift(pos.x, pos.y, pos.z), WB.z + TB[2]);
+    this.wbC.copy(this.windW).applyQuaternion(qi);
+    const vb = _v2.copy(this.vel).applyQuaternion(qi);
+    this.aero(vb, this.w, _F, _M);
+    if (this.motorOn && this.def.motor) { const mo = this.def.motor; _F.x += mo.thrust * Math.max(0, 1 - this.airspeed / mo.vmax); }
+    const ax = vb.x - this.wbC.x, ay = vb.y - this.wbC.y, az = vb.z - this.wbC.z;
+    this.airspeed = Math.sqrt(ax * ax + ay * ay + az * az);
+    this.alpha = Math.atan2(-ay, ax);
+    _Fw.copy(_F).applyQuaternion(q); _Fw.y -= this.mass * G;
+    this.impact = 0; this.impactCG = 0;
+    this.contact(_Fw, _M, qi);
+    if (this.tow) {   // sandow : élastique + fil ancrés au piquet ; largage quand le fil se détend ou passe la verticale
+      _v1.copy(this.tow.anchor).sub(pos);
+      const L = _v1.length(), st = L - this.tow.L0, hd = Math.hypot(_v1.x, _v1.z), elev = Math.atan2(pos.y - this.tow.anchor.y, hd);
+      const prog = hd > 0.1 ? (this.vel.x * _v1.x + this.vel.z * _v1.z) / hd : 0;   // vitesse sol vers le piquet
+      this.tow.slow = elev > 45 * DEG && prog < 1 ? (this.tow.slow || 0) + dt : 0;   // « cerf-volant » dans le vent : on rend la main
+      if (st <= 0 || elev > 72 * DEG || this.tow.slow > 1.5) { this.tow = null; this.released = true; }
+      else {
+        const T = Math.min(this.tow.k * st, 6 * this.mass * G) / L;
+        _Fw.addScaledVector(_v1, T);
+        // crochet un peu en avant et sous le CG : la traction du fil stabilise le tangage (comme un vrai crochet de treuil)
+        _fc.copy(_v1).multiplyScalar(T).applyQuaternion(qi);
+        const hx = this.tow.hx, hy = -0.02;
+        _M.y += -hx * _fc.z; _M.z += hx * _fc.y - hy * _fc.x;
+      }
+    }
+    if (pos.y < WATER + 0.05 && height(pos.x, pos.z) < WATER) {   // à l'eau !
+      _Fw.y += this.mass * G * clamp((WATER + 0.05 - pos.y) * 25, 0, 1.6); _Fw.addScaledVector(this.vel, -this.mass * 4);
+      this.w.multiplyScalar(0.97); this.onGround = true;
+      if (!this.crashed) { this.crashed = true; this.inWater = true; this.crashInfo = this.vel.length(); }
+    }
+    // crash : vitesse d'impact du CG, ou choc local très violent (claquement d'aile/queue), ou trop vite au sol
+    if (this.onGround && !this.crashed && (this.impactCG > this.def.crashV || this.impact > this.def.crashV * 1.8 || this.vel.length() > this.def.crashSpeed)) {
+      this.crashed = true; this.crashInfo = Math.max(this.impactCG, this.vel.length());
+    }
+    this.vel.addScaledVector(_Fw, dt / this.mass);
+    pos.addScaledVector(this.vel, dt);
+    const w = this.w, I = this.I;
+    const gx = w.y * I.z * w.z - w.z * I.y * w.y, gy = w.z * I.x * w.x - w.x * I.z * w.z, gz = w.x * I.y * w.y - w.y * I.x * w.x;
+    w.x += (_M.x - gx) / I.x * dt; w.y += (_M.y - gy) / I.y * dt; w.z += (_M.z - gz) / I.z * dt;
+    const hx = 0.5 * dt * w.x, hy = 0.5 * dt * w.y, hz = 0.5 * dt * w.z;
+    const qx = q.x, qy = q.y, qz = q.z, qw = q.w;
+    q.set(qx + qw * hx + qy * hz - qz * hy, qy + qw * hy + qz * hx - qx * hz, qz + qw * hz + qx * hy - qy * hx, qw - qx * hx - qy * hy - qz * hz).normalize();
+  }
+  contact(Fw, M, qi) {
+    this.onGround = false;
+    if (this.hagC > this.span + 4) return;
+    const q = this.q;
+    for (let i = 0; i < this.cpts.length; i++) {
+      const cp = this.cpts[i];
+      _r.copy(cp).applyQuaternion(q);
+      const px = this.pos.x + _r.x, py = this.pos.y + _r.y, pz = this.pos.z + _r.z;
+      const depth = height(px, pz) - py;
+      if (depth <= 0) continue;
+      this.onGround = true;
+      const e = 0.5, gx = (height(px + e, pz) - height(px - e, pz)) / (2 * e), gz = (height(px, pz + e) - height(px, pz - e)) / (2 * e);
+      _n.set(-gx, 1, -gz).normalize();
+      _ww.copy(this.w).applyQuaternion(q);
+      _vp.crossVectors(_ww, _r).add(this.vel);
+      const vn = _vp.dot(_n);
+      if (-vn > this.impact) this.impact = -vn;
+      const vcg = -this.vel.dot(_n); if (vcg > this.impactCG) this.impactCG = vcg;
+      const Fn = Math.max(0, this.kC * depth - this.cD[i] * vn);
+      _vt.copy(_vp).addScaledVector(_n, -vn);
+      const vtl = _vt.length(), fr = this.mu * Fn, fsc = vtl > 0.08 ? fr / vtl : fr / 0.08;
+      _fc.copy(_n).multiplyScalar(Fn).addScaledVector(_vt, -fsc);
+      Fw.add(_fc);
+      _fc.applyQuaternion(qi);
+      M.x += cp.y * _fc.z - cp.z * _fc.y; M.y += cp.z * _fc.x - cp.x * _fc.z; M.z += cp.x * _fc.y - cp.y * _fc.x;
+    }
+    if (this.onGround) { M.x -= this.I.x * this.w.x * 2; M.y -= this.I.y * this.w.y * 2; M.z -= this.I.z * this.w.z * 2; }
+  }
+  sync(dt = 0.016) {
+    this.root.position.copy(this.pos); this.root.quaternion.copy(this.q);
+    if (this.propHub) {   // hélice : tourne moteur en marche, se replie le long du fuselage à l'arrêt
+      this.fold = approach(this.fold, this.motorOn ? 0 : 1, dt * 5);
+      this.propRate = approach(this.propRate || 0, this.motorOn ? 55 : 0, dt * 120);
+      this.propHub.rotation.x += this.propRate * dt;
+      for (const b of this.blades) b.hinge.rotation.z = this.fold * 1.45;
+    }
+    for (const pv of this.pivots) pv.g.quaternion.setFromAxisAngle(pv.axis, (this.d[pv.dkey] || 0) * pv.mult);
+  }
+  dispose() { this.root.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) { if (o.material.map) o.material.map.dispose(); o.material.dispose(); } }); }
+}
+
+// =====================================================================
+//  Rendu
+// =====================================================================
+const HQ = S.quality === 'haute';
+const renderer = new THREE.WebGLRenderer({ antialias: true, logarithmicDepthBuffer: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, HQ ? 2 : 1));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 0.6;
+$('app').appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(S.fov, innerWidth / innerHeight, 0.1, 22000);
+let vpW = innerWidth, vpH = innerHeight;
+function checkResize() {
+  if (innerWidth === vpW && innerHeight === vpH) return;
+  vpW = innerWidth; vpH = innerHeight;
+  camera.aspect = vpW / vpH; camera.updateProjectionMatrix(); renderer.setSize(vpW, vpH);
+}
+
+const sky = new Sky(); sky.scale.setScalar(14000); sky.renderOrder = -1; scene.add(sky);
+const envScene = new THREE.Scene(); const envSky = new Sky(); envSky.scale.setScalar(500); envScene.add(envSky);
+const pmrem = new THREE.PMREMGenerator(renderer);
+let envRT = null;
+const sun = new THREE.DirectionalLight(0xffffff, 3); sun.castShadow = true;
+sun.shadow.mapSize.set(HQ ? 2048 : 1024, HQ ? 2048 : 1024); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.02;
+scene.add(sun); scene.add(sun.target);
+const hemi = new THREE.HemisphereLight(0xcfe6ff, 0x4a5a30, 0.35); scene.add(hemi);
+scene.fog = new THREE.Fog(0xb8cde0, 1800, 9500);
+const SUN_DIR = new V3();
+function setSun() {
+  const hour = S.hour, ph = Math.PI * (hour - 6) / 14;
+  const el = Math.max(2, 62 * Math.sin(Math.PI * (hour - 6) / 14)) * DEG;
+  SUN_DIR.set(Math.cos(ph) * Math.cos(el), Math.sin(el), -Math.sin(ph) * Math.cos(el)).normalize();
+  for (const s of [sky, envSky]) {
+    const u = s.material.uniforms;
+    u.turbidity.value = 5; u.rayleigh.value = 1.4 + (1 - Math.sin(el)) * 1.2; u.mieCoefficient.value = 0.004; u.mieDirectionalG.value = 0.86;
+    u.sunPosition.value.copy(SUN_DIR);
+  }
+  const warm = 1 - sm01((el / DEG - 5) / 25);
+  sun.color.setRGB(1, 1 - 0.25 * warm, 1 - 0.5 * warm);
+  sun.intensity = 3.2 * (0.35 + 0.65 * sm01(el / DEG / 20));
+  scene.fog.color.setRGB(lerp(0.70, 0.86, warm), lerp(0.79, 0.74, warm), lerp(0.87, 0.66, warm), THREE.SRGBColorSpace);
+  if (envRT) envRT.dispose();
+  envRT = pmrem.fromScene(envScene, 0, 0.1, 1000);
+  scene.environment = envRT.texture;
+}
+
+// --------- Monde ---------
+function terrainColor(x, z, h, slope, out) {
+  const n1 = vnoise(x * 0.05, z * 0.05) * 0.5 + fbm(x * 0.012 + 3, z * 0.012 - 1, 2) * 0.5;
+  const n2 = fbm(x * 0.003 + 9, z * 0.003 + 4, 2);
+  let r = 0.30 + 0.05 * n1 + 0.05 * n2, g = 0.42 + 0.05 * n1 + 0.02 * n2, b = 0.16 + 0.025 * n1;
+  const dry = sm01(n2 * 2.2 + 0.1) * 0.6; r += dry * 0.16; g += dry * 0.07; b += dry * 0.03;
+  const wet = 1 - sm01((h - WATER - 1) / 6); r -= wet * 0.08; g -= wet * 0.03; b -= wet * 0.02;
+  if (MAP === MAPS.plaine && Math.hypot(x - PILOT.x, z - PILOT.z) > 160) {   // patchwork de champs
+    const f = fieldAt(x, z), k = 0.85, row = 0.5 + 0.5 * Math.sin(f.fx * 1.6);
+    const C = [[r, g, b], [0.80 + 0.05 * n1, 0.68 + 0.04 * n1, 0.36], [0.45 + 0.05 * row, 0.35 + 0.04 * row, 0.24 + 0.03 * row], [0.40 + 0.04 * row, 0.57 + 0.05 * row, 0.22]][f.type];
+    r = lerp(r, C[0], k); g = lerp(g, C[1], k); b = lerp(b, C[2], k);
+  }
+  const chalk = MAP === MAPS.falaise && h < 120 ? 1 : 0;   // falaise de craie blanche : toute la face est en roche
+  const rk = chalk ? sm01((slope - 0.45) / 0.3) : clamp(sm01((slope - 0.8) / 0.5) * (0.6 + 0.4 * sm01((h - 60) / 100)) + sm01((h - 280) / 220) * 0.75, 0, 1);
+  r = lerp(r, lerp(0.47, 0.84, chalk) + 0.05 * n1, rk); g = lerp(g, lerp(0.45, 0.82, chalk) + 0.05 * n1, rk); b = lerp(b, lerp(0.41, 0.76, chalk) + 0.04 * n1, rk);
+  if (MAP === MAPS.falaise && z - edgeF(x) > CFACE * 0.75) {   // plage de sable, sable mouillé et écume au bord de l'eau
+    const sand = 1 - sm01((h - 2.4) / 1.2), wetS = 1 - sm01((h - 0.4) / 0.9), foam = Math.exp(-((h + 0.05) * (h + 0.05)) / 0.02);
+    r = lerp(r, 0.86 + 0.03 * n1, sand); g = lerp(g, 0.78 + 0.03 * n1, sand); b = lerp(b, 0.60, sand);
+    r = lerp(r, 0.60, wetS * 0.6); g = lerp(g, 0.55, wetS * 0.6); b = lerp(b, 0.45, wetS * 0.6);
+    r = lerp(r, 0.95, foam); g = lerp(g, 0.96, foam); b = lerp(b, 0.97, foam);
+  }
+  const snow = sm01((h - 600 - 60 * n1) / 80) * (1 - sm01((slope - 0.9) / 0.4));
+  r = lerp(r, 0.93, snow); g = lerp(g, 0.95, snow); b = lerp(b, 0.98, snow);
+  const dl = Math.hypot(x - TARGET.x, (z - TARGET.z) * 0.8), mown = (1 - sm01((dl - 26) / 10)) * 0.5;
+  r += mown * 0.04; g += mown * 0.09; b += mown * 0.02;
+  out.setRGB(clamp(r * 1.18, 0, 1), clamp(g * 1.18, 0, 1), clamp(b * 1.18, 0, 1), THREE.SRGBColorSpace);
+}
+function makeGrassTexture() {
+  const c = document.createElement('canvas'); c.width = c.height = 256; const x = c.getContext('2d');
+  x.fillStyle = '#e6e6e6'; x.fillRect(0, 0, 256, 256);
+  const r = rng(3);
+  for (let i = 0; i < 6000; i++) {
+    const v = 185 + r() * 70 | 0; x.strokeStyle = `rgb(${v},${v},${v})`; x.globalAlpha = 0.6;
+    const px = r() * 256, py = r() * 256; x.beginPath(); x.moveTo(px, py); x.lineTo(px + (r() - 0.5) * 3, py - 2 - r() * 4); x.stroke();
+  }
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = renderer.capabilities.getMaxAnisotropy(); return t;
+}
+function treeOK(x, z, r) {
+  if (MAP === MAPS.plaine) {   // haies le long des champs et bosquets, terrain dégagé autour du pilote
+    if (Math.hypot(x - PILOT.x, z - PILOT.z) < 240) return false;
+    const f = fieldAt(x, z);
+    return f.edge < 3.5 ? r() < 0.8 : fbm(x * 0.006 + 40, z * 0.006 - 12, 3) > 0.32 + r() * 0.2;
+  }
+  if (MAP === MAPS.falaise) {   // quelques bosquets dans les terres seulement
+    if (z - edgeF(x) > -140) return false;
+    return fbm(x * 0.005 + 40, z * 0.005 - 12, 3) > 0.18 + r() * 0.3;
+  }
+  const d = z - ridgeZ(x);
+  if (Math.abs(x) < 330 && d > -180 && d < FACE + 90) return false;
+  return fbm(x * 0.005 + 40, z * 0.005 - 12, 3) >= 0.05 + r() * 0.3;
+}
+function makeWaterNormals() {   // vaguelettes : somme d'ondes aléatoires (texture raccordable, sans motif visible)
+  const N = 256, cv = document.createElement('canvas'); cv.width = cv.height = N;
+  const ctx = cv.getContext('2d'), img = ctx.createImageData(N, N), d = img.data, r = rng(5), W = [];
+  for (let i = 0; i < 26; i++) { let kx = 0, ky = 0; while (!kx && !ky) { kx = Math.round((r() - 0.5) * 24); ky = Math.round((r() - 0.5) * 24); } const kl = Math.hypot(kx, ky); W.push({ kx, ky, a: 1 / Math.pow(kl, 1.2), ph: r() * 6.283 }); }
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    let dx = 0, dy = 0;
+    for (const w of W) { const c = Math.cos(6.283 * (w.kx * x + w.ky * y) / N + w.ph) * w.a * 6.283 / N; dx += c * w.kx; dy += c * w.ky; }
+    dx *= 14; dy *= 14; const l = Math.hypot(dx, dy, 1), i = (y * N + x) * 4;
+    d[i] = 128 - 127 * dx / l; d[i + 1] = 128 - 127 * dy / l; d[i + 2] = 255 / l; d[i + 3] = 255;
+  }
+  ctx.putImageData(img, 0, 0);
+  const t = new THREE.CanvasTexture(cv); t.wrapS = t.wrapT = THREE.RepeatWrapping; return t;
+}
+function makeTerrain(size, seg, cx, cz, hole, detail, tex) {
+  const geo = new THREE.PlaneGeometry(size, size, seg, seg); geo.rotateX(-Math.PI / 2);
+  const pos = geo.attributes.position, N = pos.count, cell = size / seg;
+  for (let i = 0; i < N; i++) {
+    const x = pos.getX(i) + cx, z = pos.getZ(i) + cz;
+    let h = detail ? height(x, z) : baseHeight(x, z);
+    if (hole) { const m = Math.min(x - hole.x0, hole.x1 - x, z - hole.z0, hole.z1 - z); if (m > cell * 1.05) h -= 30; else if (m > 0) h -= 3; }
+    pos.setXYZ(i, x, h, z);
+  }
+  geo.computeVertexNormals();
+  const nrm = geo.attributes.normal, col = new Float32Array(N * 3), c = new THREE.Color(), uv = geo.attributes.uv;
+  for (let i = 0; i < N; i++) {
+    const ny = nrm.getY(i), slope = Math.sqrt(Math.max(0, 1 - ny * ny)) / Math.max(ny, 0.05);
+    terrainColor(pos.getX(i), pos.getZ(i), pos.getY(i), slope, c);
+    col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b;
+    if (tex) uv.setXY(i, pos.getX(i) / 5, pos.getZ(i) / 5);
+  }
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.97, metalness: 0, map: tex || null });
+  const mesh = new THREE.Mesh(geo, mat); mesh.receiveShadow = !!detail;
+  return mesh;
+}
+function groundRing(cx, cz, r0, r1, color, seg = 96) {
+  const p = [], idx = [];
+  for (let i = 0; i <= seg; i++) {
+    const a = i / seg * Math.PI * 2, ca = Math.cos(a), sa = Math.sin(a);
+    for (const r of [r0, r1]) { const x = cx + ca * r, z = cz + sa * r; p.push(x, height(x, z) + 0.06, z); }
+    if (i < seg) { const k = i * 2; idx.push(k, k + 1, k + 3, k, k + 3, k + 2); }
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setIndex(idx); g.computeVertexNormals();
+  const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color, roughness: 0.8, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2 }));
+  m.receiveShadow = true; return m;
+}
+const world = {};
+function buildWorld() {
+  const grass = makeGrassTexture();
+  scene.add(makeTerrain(2000, HQ ? 400 : 260, 0, 100, null, true, grass));
+  scene.add(makeTerrain(18000, 220, 0, 350, { x0: -1000, x1: 1000, z0: -900, z1: 1100 }, false));
+  const waterSz = MAP.sea ? 40000 : 9000, wn = makeWaterNormals();
+  wn.repeat.set(waterSz / 45, waterSz / 45);
+  const water = new THREE.Mesh(new THREE.PlaneGeometry(waterSz, waterSz), new THREE.MeshStandardMaterial({ color: MAP.sea ? 0x1f5470 : 0x24506e, roughness: 0.12, metalness: 0.1, normalMap: wn, normalScale: new THREE.Vector2(0.22, 0.22) }));
+  water.rotation.x = -Math.PI / 2; water.position.set(0, WATER, MAP.sea ? 12000 : 1500); scene.add(water); world.water = water;
+  // arbres
+  const r = rng(42), count = HQ ? 2600 : 900, trees = [];
+  for (let tries = 0; trees.length < count && tries < count * 14; tries++) {
+    const x = (r() - 0.5) * 1950, z = -880 + r() * 1960;
+    if (!treeOK(x, z, r)) continue;
+    const h = height(x, z); if (h < WATER + 1.5) continue;
+    const e = 2, sl = Math.hypot(height(x + e, z) - height(x - e, z), height(x, z + e) - height(x, z - e)) / (2 * e); if (sl > 0.75) continue;
+    trees.push({ x, z, h, s: 0.7 + r() * 0.7, t: r() < 0.55 ? 0 : 1, c: r(), a: r() * 6.28 });
+  }
+  const trunkG = new THREE.CylinderGeometry(0.22, 0.34, 2.6, 6); trunkG.translate(0, 1.3, 0);
+  const coneG = new THREE.ConeGeometry(2.3, 7.5, 7); coneG.translate(0, 2.2 + 3.75, 0);
+  const blobG = new THREE.IcosahedronGeometry(3.1, 1); blobG.scale(1, 0.85, 1); blobG.translate(0, 5.0, 0);
+  const tm = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, flatShading: true });
+  const trunks = new THREE.InstancedMesh(trunkG, new THREE.MeshStandardMaterial({ color: 0x5a4330, roughness: 1 }), trees.length);
+  const cones = new THREE.InstancedMesh(coneG, tm, trees.filter(t => t.t === 0).length);
+  const blobs = new THREE.InstancedMesh(blobG, tm, trees.filter(t => t.t === 1).length);
+  const M4 = new THREE.Matrix4(), Q = new THREE.Quaternion(), P = new V3(), SC = new V3(), C = new THREE.Color();
+  let ic = 0, ib = 0;
+  trees.forEach((t, i) => {
+    Q.setFromAxisAngle(new V3(0, 1, 0), t.a); P.set(t.x, t.h - 0.3, t.z); SC.set(t.s, t.s * (0.85 + t.c * 0.4), t.s); M4.compose(P, Q, SC);
+    trunks.setMatrixAt(i, M4);
+    if (t.t === 0) { C.setRGB(0.10 + t.c * 0.05, 0.22 + t.c * 0.07, 0.10, THREE.SRGBColorSpace); cones.setMatrixAt(ic, M4); cones.setColorAt(ic++, C); }
+    else { C.setRGB(0.20 + t.c * 0.10, 0.33 + t.c * 0.1, 0.12, THREE.SRGBColorSpace); blobs.setMatrixAt(ib, M4); blobs.setColorAt(ib++, C); }
+  });
+  scene.add(trunks, cones, blobs);
+  // manche à air
+  const wsx = PILOT.x + 9, wsz = PILOT.z - 3, wsh = height(wsx, wsz);
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.04, 4.2, 8), new THREE.MeshStandardMaterial({ color: 0xbbbbbb, metalness: 0.6, roughness: 0.4 }));
+  pole.position.set(wsx, wsh + 2.1, wsz); pole.castShadow = true; scene.add(pole);
+  const sc = document.createElement('canvas'); sc.width = 8; sc.height = 64; const sx = sc.getContext('2d');
+  for (let i = 0; i < 5; i++) { sx.fillStyle = i % 2 ? '#ffffff' : '#ff3b1f'; sx.fillRect(0, i * 64 / 5, 8, 64 / 5 + 1); }
+  const st = new THREE.CanvasTexture(sc); st.colorSpace = THREE.SRGBColorSpace;
+  const sockG = new THREE.CylinderGeometry(0.24, 0.1, 1.5, 14, 1, true); sockG.rotateZ(-Math.PI / 2); sockG.translate(0.75, 0, 0);
+  const sock = new THREE.Mesh(sockG, new THREE.MeshStandardMaterial({ map: st, side: THREE.DoubleSide, roughness: 0.8 })); sock.castShadow = true;
+  world.sock = new THREE.Group(); world.sock.position.set(wsx, wsh + 4.1, wsz); world.sock.add(sock); scene.add(world.sock);
+  world.sockPos = new V3(wsx, wsh + 4.1, wsz);
+  // pilote (visible hors vue pilote)
+  const pilotM = new THREE.Mesh(new THREE.CapsuleGeometry(0.22, 1.25, 4, 10), new THREE.MeshStandardMaterial({ color: 0x2f6fb5, roughness: 0.7 }));
+  pilotM.position.set(PILOT.x, PILOT.y - 1.7 + 0.85, PILOT.z); pilotM.castShadow = true; scene.add(pilotM); world.pilot = pilotM;
+  // cible d'atterrissage
+  const tg = new THREE.Group();
+  [[0, 0.5, 0xff6a00], [1.8, 2.1, 0xffffff], [4.8, 5.1, 0xffffff], [9.8, 10.1, 0xffffff], [14.8, 15.2, 0xff6a00]].forEach(([a, b, c]) => tg.add(groundRing(TARGET.x, TARGET.z, a, b, c)));
+  scene.add(tg); world.target = tg;
+  // bases F3F
+  const f3f = new THREE.Group();
+  for (const [bx, col] of [[50, 0xff7a1a], [-50, 0x5cbcff]]) {
+    const z0 = MAP.edge ? MAP.edge(bx) - 2 : PILOT.z + 25, h0 = height(bx, z0);
+    const p = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 7, 8), new THREE.MeshStandardMaterial({ color: 0xdddddd })); p.position.set(bx, h0 + 3.5, z0); f3f.add(p);
+    const fl = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 0.9), new THREE.MeshStandardMaterial({ color: col, side: THREE.DoubleSide })); fl.rotation.y = Math.PI / 2; fl.position.set(bx, h0 + 6.4, z0 + 0.7); f3f.add(fl);
+    const pl = new THREE.Mesh(new THREE.PlaneGeometry(300, 240), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.07, side: THREE.DoubleSide, depthWrite: false }));
+    pl.rotation.y = Math.PI / 2; pl.position.set(bx, 90, z0 + 140); f3f.add(pl);
+  }
+  scene.add(f3f); world.f3f = f3f;
+  // nuages
+  const cc = document.createElement('canvas'); cc.width = cc.height = 128; const cx = cc.getContext('2d');
+  const gr = cx.createRadialGradient(64, 64, 4, 64, 64, 62); gr.addColorStop(0, 'rgba(255,255,255,0.95)'); gr.addColorStop(0.5, 'rgba(255,255,255,0.55)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+  cx.fillStyle = gr; cx.fillRect(0, 0, 128, 128);
+  const ct = new THREE.CanvasTexture(cc); ct.colorSpace = THREE.SRGBColorSpace;
+  const cmat = new THREE.SpriteMaterial({ map: ct, transparent: true, depthWrite: false, fog: false, opacity: 0.85 });
+  const cmat2 = new THREE.SpriteMaterial({ map: ct, transparent: true, depthWrite: false, fog: false, opacity: 0.8, color: 0xc9d2dc });
+  const clouds = new THREE.Group(), cr = rng(11);
+  for (let i = 0; i < 36; i++) {
+    const x0 = (cr() - 0.5) * 13000, z0 = (cr() - 0.5) * 13000 + 1200, y0 = 1050 + cr() * 500, n = 5 + (cr() * 7 | 0);
+    for (let j = 0; j < n; j++) {
+      const s = new THREE.Sprite(j < 2 ? cmat2 : cmat), sz = 260 + cr() * 420;
+      s.position.set(x0 + (cr() - 0.5) * 520, y0 + (j < 2 ? -40 : cr() * 160), z0 + (cr() - 0.5) * 360); s.scale.set(sz, sz * 0.62, 1); clouds.add(s);
+    }
+  }
+  scene.add(clouds); world.clouds = clouds;
+  // particules de thermiques (aide visuelle)
+  const NP = 840, pg = new THREE.BufferGeometry(); pg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(NP * 3), 3));
+  world.parts = new THREE.Points(pg, new THREE.PointsMaterial({ color: 0xd8ffe4, size: 3.2, transparent: true, opacity: 0.7, depthWrite: false }));
+  const colG = new THREE.CylinderGeometry(2.2, 1, 1, 28, 1, true); colG.translate(0, 0.5, 0);
+  world.thCols = Array.from({ length: TH.N }, () => {
+    const m = new THREE.Mesh(colG, new THREE.MeshBasicMaterial({ color: 0x5dff96, transparent: true, opacity: 0.1, depthWrite: false, side: THREE.DoubleSide }));
+    m.visible = false; m.renderOrder = 2; scene.add(m); return m;
+  });
+  world.partData = Array.from({ length: NP }, (_, i) => ({ th: i % TH.N, a: Math.random() * 6.28, r: Math.sqrt(Math.random()) * 0.9, h: Math.random() * 600 }));
+  world.parts.frustumCulled = false; scene.add(world.parts);
+  const rg = new THREE.BufferGeometry(); rg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(6), 3));
+  world.rope = new THREE.Line(rg, new THREE.LineBasicMaterial({ color: 0xffe066 })); world.rope.frustumCulled = false; world.rope.visible = false; scene.add(world.rope);
+  world.stake = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 1, 8), new THREE.MeshStandardMaterial({ color: 0xff7a1a })); world.stake.visible = false; scene.add(world.stake);
+  // rapaces qui spiralent dans les thermiques (indice visuel réaliste)
+  const bmat = new THREE.MeshStandardMaterial({ color: 0x3b2d22, roughness: 0.9, side: THREE.DoubleSide });
+  const wingGeo = sg => { const v = [0.10, 0, 0, 0.07, 0, 0.30 * sg, -0.06, 0, 0.66 * sg, -0.13, 0, 0.32 * sg, -0.16, 0, 0]; const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3)); g.setIndex([0, 1, 4, 1, 3, 4, 1, 2, 3]); g.computeVertexNormals(); return g; };
+  const bodyG = new THREE.ConeGeometry(0.05, 0.5, 6); bodyG.rotateZ(Math.PI / 2);
+  const tailG = new THREE.BufferGeometry(); tailG.setAttribute('position', new THREE.Float32BufferAttribute([-0.2, 0, 0, -0.42, 0, 0.1, -0.42, 0, -0.1], 3)); tailG.computeVertexNormals();
+  world.birds = [];
+  for (let i = 0; i < 4; i++) {
+    const g = new THREE.Group(), wr = new THREE.Mesh(wingGeo(1), bmat), wl = new THREE.Mesh(wingGeo(-1), bmat);
+    g.add(new THREE.Mesh(bodyG, bmat), new THREE.Mesh(tailG, bmat), wr, wl); g.scale.setScalar(1.1); g.visible = false; scene.add(g);
+    world.birds.push({ g, wr, wl, th: -1, h: 50, ang: Math.random() * 6.28, dir: i % 2 ? 1 : -1, flap: 0 });
+  }
+}
+
+// =====================================================================
+//  Entrées : radio USB (Gamepad API) + clavier
+// =====================================================================
+const keys = new Set();
+const IN = { ail: 0, ele: 0, rud: 0, crow: 0, kbA: 0, kbE: 0, kbR: 0, kbC: 0, pad: null, launchPrev: false, launchHold: 0 };
+// Une affectation par périphérique : radio (voies AETR) ou manette de jeu (Mode 2, gâchette L2 = aérofreins)
+const GAMEPAD_DEFAULT = { fm: { axis: -1, inv: false }, ail: { axis: 2, inv: false }, ele: { axis: 3, inv: false }, rud: { axis: 0, inv: false }, thr: { axis: -1, btn: 6, inv: false }, launch: { type: 'button', index: 0, dir: 1 }, cal: {} };
+const RADIO_RX = /joystick|edgetx|opentx|frsky|radiomaster|jumper|taranis|spektrum|radio|futaba|graupner|flysky|\brc\b|hid/i;
+function listPads() { return [...(navigator.getGamepads ? navigator.getGamepads() : [])].filter(p => p && p.connected && p.axes.length >= 2); }
+function getPad() {
+  const pads = listPads();
+  if (S.padId) { const p = pads.find(p => p.id === S.padId); if (p) return p; }
+  return pads.find(p => p.mapping !== 'standard' && RADIO_RX.test(p.id) && p.axes.length >= 4) || pads.find(p => p.axes.length >= 4) || pads[0] || null;
+}
+function padMap(pad) {
+  if (!pad) return S.pad;
+  S.padMaps = S.padMaps || {};
+  if (!S.padMaps[pad.id]) S.padMaps[pad.id] = structuredClone(pad.mapping === 'standard' ? GAMEPAD_DEFAULT : DEFAULTS.pad);
+  if (!S.padMaps[pad.id].fm) S.padMaps[pad.id].fm = { axis: -1, inv: false };
+  return S.padMaps[pad.id];
+}
+let PM = S.pad;
+function normAxis(i, v) {
+  const c = PM.cal[i]; if (!c) return clamp(v, -1, 1);
+  const ctr = c.center;
+  return v >= ctr ? clamp((v - ctr) / Math.max(1e-3, c.max - ctr), -1, 1) : clamp((v - ctr) / Math.max(1e-3, ctr - c.min), -1, 1);
+}
+function readAxis(pad, m) { if (!m || m.axis < 0 || m.axis >= pad.axes.length) return null; let v = normAxis(m.axis, pad.axes[m.axis]); if (Math.abs(v) < 0.015) v = 0; return m.inv ? -v : v; }
+function readCrow(pad, m) {
+  if (m && m.btn >= 0 && m.axis < 0) { const b = pad.buttons[m.btn]; if (!b) return null; const v = m.inv ? 1 - b.value : b.value; return v < 0.04 ? 0 : (v - 0.04) / 0.96; }
+  if (!m || m.axis < 0 || m.axis >= pad.axes.length) return null;
+  const c = PM.cal[m.axis], raw = pad.axes[m.axis];
+  let n = c ? ((raw - c.min) / Math.max(1e-3, c.max - c.min)) * 2 - 1 : raw;
+  n = clamp(n, -1, 1); if (m.inv) n = -n;
+  const crow = (1 - n) / 2;
+  return crow < 0.04 ? 0 : (crow - 0.04) / 0.96;
+}
+function readLaunch(pad) {
+  const L = PM.launch; if (!L || L.index < 0) return false;
+  if (L.type === 'button') { const b = pad.buttons[L.index]; return !!(b && (b.pressed || b.value > 0.5)); }
+  const v = pad.axes[L.index]; return v !== undefined && v * L.dir > 0.5;
+}
+const expo = (x, e) => (1 - e) * x + e * x * x * x;
+function updateInput(dt) {
+  const sens = S.kbSens / 100;
+  const tA = (keys.has('ArrowRight') ? 1 : 0) - (keys.has('ArrowLeft') ? 1 : 0);
+  const tE = (keys.has('ArrowDown') ? 1 : 0) - (keys.has('ArrowUp') ? 1 : 0);
+  const tR = (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0);
+  IN.kbA = approach(IN.kbA, tA * sens, (tA ? 3.5 : 6) * dt);
+  IN.kbE = approach(IN.kbE, tE * sens * 0.8, (tE ? 3 : 6) * dt);
+  IN.kbR = approach(IN.kbR, tR * sens, (tR ? 3.5 : 6) * dt);
+  if (keys.has('KeyW')) IN.kbC = Math.min(1, IN.kbC + dt * 1.2);
+  if (keys.has('KeyS')) IN.kbC = Math.max(0, IN.kbC - dt * 1.2);
+  let a = IN.kbA, e = IN.kbE, r = IN.kbR, c = IN.kbC;
+  const pad = getPad(); IN.pad = pad; PM = padMap(pad);
+  if (pad) {
+    if (PM.fm && PM.fm.axis >= 0 && PM.fm.axis < pad.axes.length) {   // inter 3 positions des modes de vol
+      const v = pad.axes[PM.fm.axis]; let i = v < -0.33 ? 0 : v > 0.33 ? 2 : 1; if (PM.fm.inv) i = 2 - i;
+      if (i !== IN.fmLast) { IN.fmLast = i; setFlightMode(i); }
+    }
+    const pa = readAxis(pad, PM.ail), pe = readAxis(pad, PM.ele), pr = readAxis(pad, PM.rud), pc = readCrow(pad, PM.thr);
+    if (pa !== null) a = clamp(a + expo(pa, S.expo.ail / 100), -1, 1);
+    if (pe !== null) e = clamp(e + expo(pe, S.expo.ele / 100), -1, 1);
+    if (pr !== null) r = clamp(r + expo(pr, S.expo.rud / 100), -1, 1);
+    if (pc !== null) c = Math.max(c, pc);
+    const lp = readLaunch(pad);
+    if (lp && !IN.launchPrev) onLaunchButton();
+    IN.launchHold = lp ? IN.launchHold + dt : 0;
+    if (IN.launchHold > 1.0 && GAME.state === 'flying') { IN.launchHold = -99; toHand(); }
+    IN.launchPrev = lp;
+    detectTick(pad); calTick(pad);
+  }
+  IN.ail = a; IN.ele = e; IN.rud = r; IN.crow = c;
+}
+addEventListener('keydown', e => {
+  const tag = e.target && e.target.tagName;
+  if (tag === 'SELECT') return;
+  // version .exe : F11 = plein écran de la fenêtre (dans un navigateur, F11 garde son rôle habituel)
+  if (e.code === 'F11' && window.pywebview && window.pywebview.api) { e.preventDefault(); window.pywebview.api.toggle_fullscreen(); return; }
+  if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space'].includes(e.code)) e.preventDefault();
+  if (e.repeat) { keys.add(e.code); return; }
+  keys.add(e.code);
+  if (e.code === 'Escape') { toggleMenu(); return; }
+  if (GAME.menu) return;
+  if (e.code === 'Space' || e.code === 'Enter') onLaunchButton();
+  else if (e.code === 'KeyR') toHand();
+  else if (e.code === 'KeyC') { const order = ['pilote', 'poursuite', 'fpv']; S.cam = order[(order.indexOf(S.cam) + 1) % 3]; save(); syncSegs(); }
+  else if (e.code === 'KeyP') { GAME.paused = !GAME.paused; showMsg(GAME.paused ? 'Pause' : '', GAME.paused ? 'P pour reprendre' : '', GAME.paused ? 1e9 : 0); }
+  else if (e.code === 'KeyM') toggleMotor();
+  else if (/^(Digit|Numpad)[123]$/.test(e.code)) setFlightMode(+e.code.slice(-1) - 1);
+  else if (e.code === 'KeyT') { S.showThermals = !S.showThermals; save(); syncInputs(); showMsg(S.showThermals ? 'Thermiques visibles' : 'Thermiques masqués', S.showThermals ? 'colonnes vertes = ascendances · radar en bas à droite' : '', 2); }
+  else if (e.code === 'KeyH') { S.showHud = !S.showHud; save(); applyHudVis(); }
+});
+addEventListener('keyup', e => keys.delete(e.code));
+addEventListener('blur', () => keys.clear());
+addEventListener('gamepadconnected', () => refreshPadUI());
+addEventListener('gamepaddisconnected', () => refreshPadUI());
+
+// =====================================================================
+//  Son : vario de télémétrie, sifflement du planeur (avec Doppler), vent
+// =====================================================================
+const AU = { ctx: null, phase: 0 };
+function audioInit() {
+  if (AU.ctx) { AU.ctx.resume(); return; }
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)(); AU.ctx = ctx;
+    AU.master = ctx.createGain(); AU.master.gain.value = S.volume / 100; AU.master.connect(ctx.destination);
+    AU.vo = ctx.createOscillator(); AU.vo.type = 'sine'; AU.vg = ctx.createGain(); AU.vg.gain.value = 0; AU.vo.connect(AU.vg).connect(AU.master); AU.vo.start();
+    const buf = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate), d = buf.getChannelData(0);
+    let b0 = 0, b1 = 0, b2 = 0;
+    for (let i = 0; i < d.length; i++) { const w = Math.random() * 2 - 1; b0 = 0.99765 * b0 + w * 0.0990460; b1 = 0.96300 * b1 + w * 0.2965164; b2 = 0.57000 * b2 + w * 1.0526913; d[i] = (b0 + b1 + b2 + w * 0.1848) * 0.2; }
+    const mk = (type, f, q) => { const s = ctx.createBufferSource(); s.buffer = buf; s.loop = true; const fl = ctx.createBiquadFilter(); fl.type = type; fl.frequency.value = f; fl.Q.value = q; const g = ctx.createGain(); g.gain.value = 0; s.connect(fl).connect(g).connect(AU.master); s.start(Math.random()); return { fl, g }; };
+    AU.whoosh = mk('bandpass', 600, 1.1);
+    AU.amb = mk('lowpass', 320, 0.5);
+    AU.mo = ctx.createOscillator(); AU.mo.type = 'sawtooth'; AU.mf = ctx.createBiquadFilter(); AU.mf.type = 'lowpass'; AU.mf.frequency.value = 900;
+    AU.mg = ctx.createGain(); AU.mg.gain.value = 0; AU.mo.connect(AU.mf).connect(AU.mg).connect(AU.master); AU.mo.start();
+  } catch (e) { AU.ctx = null; }
+}
+function beep(f = 1000, dur = 0.12, vol = 0.25) {
+  if (!AU.ctx) return;
+  const t = AU.ctx.currentTime, o = AU.ctx.createOscillator(), g = AU.ctx.createGain();
+  o.frequency.value = f; o.type = 'square'; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + 0.005); g.gain.setValueAtTime(vol, t + dur - 0.02); g.gain.linearRampToValueAtTime(0, t + dur);
+  o.connect(g).connect(AU.master); o.start(t); o.stop(t + dur + 0.02);
+}
+function crashSound() {
+  if (!AU.ctx) return;
+  const ctx = AU.ctx, t = ctx.currentTime, n = ctx.createBufferSource(), b = ctx.createBuffer(1, ctx.sampleRate * 0.4, ctx.sampleRate), d = b.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 3);
+  n.buffer = b; const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 900; const g = ctx.createGain(); g.gain.value = 0.6;
+  n.connect(f).connect(g).connect(AU.master); n.start(t);
+}
+function audioUpdate(dt, vario, eye) {
+  if (!AU.ctx) return;
+  const t = AU.ctx.currentTime, gl = glider;
+  AU.master.gain.setTargetAtTime(GAME.menu ? 0 : S.volume / 100, t, 0.05);
+  const flying = GAME.state === 'flying' && !GAME.paused;
+  if (S.vario && flying && vario > 0.15) {
+    AU.phase += dt * (1.6 + vario * 1.5);
+    const on = (AU.phase % 1) < 0.55;
+    AU.vo.frequency.setTargetAtTime(560 + vario * 130, t, 0.02);
+    AU.vg.gain.setTargetAtTime(on ? 0.07 : 0, t, 0.006);
+  } else if (S.vario && flying && vario < -2.5) {
+    AU.vo.frequency.setTargetAtTime(Math.max(180, 320 + vario * 15), t, 0.05); AU.vg.gain.setTargetAtTime(0.025, t, 0.05);
+  } else AU.vg.gain.setTargetAtTime(0, t, 0.02);
+  const dist = gl.pos.distanceTo(eye);
+  const att = S.cam === 'pilote' ? 1 / (1 + (dist / 22) * (dist / 22)) : (S.cam === 'fpv' ? 0.5 : 0.35);
+  _v1.copy(gl.pos).sub(eye).normalize();
+  const vr = S.cam === 'pilote' ? gl.vel.dot(_v1) : 0, dop = 340 / (340 + vr);
+  const sp = GAME.state === 'hand' ? 0 : gl.airspeed;
+  AU.whoosh.g.gain.setTargetAtTime(S.windSound && !GAME.paused ? clamp((sp / 28) ** 2.2, 0, 1.4) * att * 0.9 : 0, t, 0.04);
+  AU.whoosh.fl.frequency.setTargetAtTime((300 + sp * 48) * dop, t, 0.04);
+  const mOn = gl.motorOn && GAME.state === 'flying' && !GAME.paused;
+  AU.mg.gain.setTargetAtTime(mOn ? 0.09 * (S.cam === 'pilote' ? 1 / (1 + (dist / 30) * (dist / 30)) : 0.5) : 0, t, 0.08);
+  AU.mo.frequency.setTargetAtTime((150 + gl.airspeed * 4) * dop, t, 0.1);
+  AU.amb.g.gain.setTargetAtTime(S.windSound && S.cam === 'pilote' ? clamp(S.wind / 15, 0, 1) * 0.22 * (0.7 + 0.3 * Math.sin(performance.now() / 1300)) : 0, t, 0.2);
+}
+
+// =====================================================================
+//  Jeu : états, modes (libre / F3F / atterrissage / thermique)
+// =====================================================================
+const GAME = { state: 'hand', menu: true, paused: false, simT: 0, acc: 0, flightT: 0, landT: 0, endT: 0, started: false, vario: 0, prevX: 0, lastScore: null };
+const F3F = { st: 'off', legs: 0, t0: 0, next: 'B', launchT: 0, result: null };
+const MODES = {
+  libre: { name: 'Vol libre', help: "Vol libre en pente : exploitez l'ascendance dynamique et les thermiques, entraînez-vous aux figures et aux atterrissages." },
+  f3f: { name: 'Course F3F', help: "Vitesse F3F : sortez du parcours par la base A (drapeau orange, à votre gauche), puis enchaînez 10 bases A↔B le plus vite possible. Un bip à chaque base." },
+  atterro: { name: 'Précision atterrissage', help: "Posez-vous au plus près du centre de la cible, derrière vous sur le plateau (vent de face pendant l'approche). 100 pts au centre, −5 pts par mètre." },
+  thermique: { name: 'Thermique (durée)', help: "Largage à 120 m par vent faible : cherchez et enroulez les bulles, tenez le plus longtemps possible. Le vario sonore vous guide." }
+};
+let glider = null;
+const PILOT_EYE = new V3();
+function intoWind() { const v = new V3(-WIND.dx, 0, -WIND.dz); if (v.z < 0.35) v.z = 0.35; return v.normalize(); }
+function quatFromFwd(fwd, out) {
+  const f = fwd.clone().normalize(), r = new V3().crossVectors(f, new V3(0, 1, 0)).normalize(), u = new V3().crossVectors(r, f);
+  return out.setFromRotationMatrix(new THREE.Matrix4().makeBasis(f, u, r));
+}
+function placeHand() {
+  const f = intoWind(), right = new V3().crossVectors(f, new V3(0, 1, 0)).normalize();
+  glider.pos.copy(PILOT_EYE).addScaledVector(f, 0.75).addScaledVector(right, 0.35); glider.pos.y -= 0.3;
+  quatFromFwd(f, glider.q); glider.vel.set(0, 0, 0); glider.w.set(0, 0, 0);
+}
+function setFlightMode(i) {
+  if (S.fmIdx === i) return;
+  S.fmIdx = i; save();
+  if (!GAME.menu) showMsg('Mode ' + FM_NAMES[i], '', 1.2);
+  if ($('fmTable')) buildFmTable();
+}
+function setGlider(id) {
+  const def = GLIDERS.find(g => g.id === id) || GLIDERS[1];
+  if (glider) { scene.remove(glider.root); glider.dispose(); }
+  glider = new Glider(def, S.ballast);
+  if (!S.fm[def.id]) { S.fm[def.id] = defaultModes(glider); save(); }
+  Object.assign(glider.fmc, S.fm[def.id][S.fmIdx]);
+  if ($('fmTable')) buildFmTable();
+  scene.add(glider.root);
+  sun.shadow.camera.left = sun.shadow.camera.bottom = -Math.max(4, glider.span * 1.6);
+  sun.shadow.camera.right = sun.shadow.camera.top = Math.max(4, glider.span * 1.6);
+  sun.shadow.camera.near = 1; sun.shadow.camera.far = 400; sun.shadow.camera.updateProjectionMatrix();
+  toHand();
+}
+function toHand() {
+  GAME.state = 'hand'; GAME.flightT = 0; GAME.landT = 0; GAME.endT = 0;
+  glider.crashed = false; glider.onGround = false; glider.motorOn = false; glider.tow = null; glider.inWater = false;
+  placeHand(); glider.mix({ ail: 0, ele: 0, rud: 0, crow: 0 }); glider.sync();
+  if (S.mode === 'f3f') { F3F.st = 'idle'; F3F.legs = 0; }
+  const how = IN.pad ? 'ESPACE ou le bouton « lancer » de la radio' : 'ESPACE';
+  showMsg(S.mode === 'thermique' ? 'Prêt au largage' : 'Prêt', `${how} pour ${glider.def.launch === 'dlg' && S.mode !== 'thermique' ? 'lancer en javelot' : 'lancer'}`, 1e9);
+}
+function launch() {
+  const f = intoWind(), def = glider.def;
+  windBase(glider.pos.x, glider.pos.y, glider.pos.z);
+  const head = Math.max(0, -(WB.x * f.x + WB.z * f.z));
+  if (S.mode === 'thermique') {
+    glider.pos.copy(PILOT_EYE).addScaledVector(f, 40); glider.pos.y += 120;
+    quatFromFwd(f, glider.q); glider.vel.copy(f).multiplyScalar(glider.trimV);
+  } else if (MAP === MAPS.plaine && def.launch !== 'dlg') {   // sandow (hi-start) : élastique + fil ancrés à 175 m face au vent
+    const dir = f.clone(); dir.y = 0.06; quatFromFwd(dir, glider.q); glider.vel.copy(f).multiplyScalar(5);
+    const anchor = PILOT.clone().addScaledVector(f, 175); anchor.y = height(anchor.x, anchor.z) + 0.3;
+    glider.tow = { anchor, L0: 115, k: 3.5 * Math.min(1, 8.5 / glider.trimV) * glider.mass * G / 60, hx: 0.6 * glider.c0 };   // élastique adapté à la charge alaire
+  } else if (def.launch === 'dlg') {
+    const dir = f.clone().multiplyScalar(Math.cos(58 * DEG)); dir.y = Math.sin(58 * DEG);
+    quatFromFwd(dir, glider.q); glider.vel.copy(dir).multiplyScalar(25);
+  } else {
+    const v = Math.max(2.5, glider.trimV * 1.1 - head);
+    const dir = f.clone(); dir.y = -0.02; quatFromFwd(dir, glider.q);
+    glider.vel.copy(f).multiplyScalar(v); glider.vel.y += 0.6;
+  }
+  glider.w.set(0, 0, 0);
+  GAME.state = 'flying'; GAME.flightT = 0; GAME.prevX = glider.pos.x;
+  if (S.mode === 'f3f') { F3F.st = 'wait'; F3F.legs = 0; F3F.launchT = GAME.simT; F3F.result = null; }
+  if (def.motor && S.mode !== 'thermique') { glider.motorOn = true; showMsg('Moteur', 'ESPACE / bouton « lancer » (ou M) pour couper ou relancer le moteur', 3); }
+  else if (glider.tow) showMsg('Sandow', 'Laissez monter en tirant un peu · largage automatique au-dessus du piquet (ou ESPACE)', 3);
+  else showMsg('', '', 0);
+}
+function onLaunchButton() {
+  if (GAME.menu) return;
+  audioInit();
+  if (GAME.state === 'hand') launch();
+  else if (GAME.state === 'landed' || GAME.state === 'crashed') toHand();
+  else if (GAME.state === 'flying' && glider.tow) { glider.tow = null; showMsg('Largué', '', 1); }
+  else if (GAME.state === 'flying' && glider.def.motor) toggleMotor();
+}
+function toggleMotor() {
+  if (!glider.def.motor || GAME.state !== 'flying') return;
+  glider.motorOn = !glider.motorOn;
+}
+function bestKey() { return S.mode + ':' + glider.def.id + (S.mode === 'f3f' ? ':' + S.ballast : ''); }
+function f3fUpdate(prevX, x, tPrev, tNow) {
+  const A = 50, B = -50;
+  const tc = b => tPrev + (b - prevX) / ((x - prevX) || 1e-6) * (tNow - tPrev);
+  const outA = prevX < A && x >= A, inA = prevX > A && x <= A, outB = prevX > B && x <= B;
+  if (F3F.st === 'wait' || F3F.st === 'armed') {
+    if (F3F.st === 'wait' && outA) { F3F.st = 'armed'; beep(880, 0.15); }
+    else if (F3F.st === 'armed' && inA) { F3F.st = 'run'; F3F.t0 = tc(A); F3F.next = 'B'; F3F.legs = 0; beep(1200, 0.25); }
+    else if (tNow - F3F.launchT > 30) { F3F.st = 'run'; F3F.t0 = tNow; F3F.next = 'B'; F3F.legs = 0; beep(600, 0.4); showMsg('Chrono lancé', '30 s écoulées sans entrer dans le parcours', 2); }
+  } else if (F3F.st === 'run') {
+    let crossedT = null;
+    if (F3F.next === 'B' && outB) { crossedT = tc(B); F3F.next = 'A'; }
+    else if (F3F.next === 'A' && outA) { crossedT = tc(A); F3F.next = 'B'; }
+    if (crossedT !== null) {
+      F3F.legs++;
+      if (F3F.legs >= 10) {
+        F3F.st = 'done'; F3F.result = crossedT - F3F.t0; beep(1400, 0.5);
+        const k = bestKey(), prev = S.best[k];
+        const rec = !prev || F3F.result < prev; if (rec) { S.best[k] = F3F.result; save(); }
+        showMsg(F3F.result.toFixed(2) + ' s', rec ? 'Nouveau record !' : 'Record : ' + prev.toFixed(2) + ' s', 5);
+      } else beep(F3F.legs === 9 ? 1300 : 1000, 0.14);
+    }
+  }
+}
+function onLanded() {
+  GAME.state = 'landed'; GAME.endT = 0;
+  const t = GAME.flightT;
+  if (S.mode === 'atterro') {
+    const d = Math.hypot(glider.pos.x - TARGET.x, glider.pos.z - TARGET.z), pts = Math.max(0, Math.round(100 - 5 * d));
+    GAME.lastScore = { d, pts };
+    const k = bestKey(), prev = S.best[k], rec = prev === undefined || pts > prev; if (rec && pts > 0) { S.best[k] = pts; save(); }
+    showMsg(pts + ' pts', `${d.toFixed(1)} m du centre · ${rec && pts > 0 ? 'nouveau record !' : 'record ' + (prev || 0) + ' pts'} — ESPACE pour relancer`, 1e9);
+  } else if (S.mode === 'thermique') {
+    const k = bestKey(), prev = S.best[k], rec = !prev || t > prev; if (rec) { S.best[k] = t; save(); }
+    showMsg('Posé · ' + fmtTime(t), (rec ? 'Nouveau record de durée !' : 'Record : ' + fmtTime(prev)) + ' — ESPACE pour relancer', 1e9);
+  } else showMsg('Posé', `Temps de vol ${fmtTime(t)} — ESPACE pour relancer`, 1e9);
+}
+function onCrash() {
+  GAME.state = 'crashed'; GAME.endT = 0; crashSound();
+  if (glider.inWater) { showMsg("À L'EAU !", `Amerrissage à ${(glider.crashInfo * 3.6).toFixed(0)} km/h${S.autoReset ? '' : ' — ESPACE pour replacer'}`, 1e9); return; }
+  showMsg('CRASH', `Impact à ${(glider.crashInfo * 3.6).toFixed(0)} km/h${S.autoReset ? '' : ' — ESPACE pour replacer'}`, 1e9);
+}
+
+// =====================================================================
+//  Caméra
+// =====================================================================
+const camLook = new V3(), camPos = new V3();
+let camFov = S.fov;
+function updateCamera(dt) {
+  const gp = glider.pos;
+  let fov = S.fov;
+  world.pilot.visible = S.cam !== 'pilote';
+  if (S.cam === 'pilote') {
+    camera.position.copy(PILOT_EYE);
+    let tgt = gp;
+    if (GAME.state === 'hand') tgt = _v1.copy(PILOT_EYE).addScaledVector(intoWind(), 60).add(new V3(0, -8, 0));
+    const k = 1 - Math.exp(-dt * lerp(45, 3.5, S.headLag / 100));
+    camLook.lerp(tgt, k);
+    camera.lookAt(camLook);
+    const dist = PILOT_EYE.distanceTo(gp), d0 = 45;
+    if (GAME.state !== 'hand') fov = Math.max(5, S.fov / (1 + (S.zoom / 100) * 1.3 * Math.max(0, dist - d0) / d0));
+  } else if (S.cam === 'poursuite') {
+    const D = Math.max(3.5, glider.span * 2.6);
+    _v1.copy(glider.vel); _v1.y *= 0.5;
+    if (_v1.lengthSq() < 4 || GAME.state === 'hand') _v1.set(1, 0, 0).applyQuaternion(glider.q);
+    _v1.normalize();
+    _v2.copy(gp).addScaledVector(_v1, -D); _v2.y += D * 0.3;
+    camPos.lerp(_v2, 1 - Math.exp(-dt * 3.5));
+    if (camPos.distanceTo(gp) > D * 4) camPos.copy(_v2);
+    const gh = height(camPos.x, camPos.z) + 0.6; if (camPos.y < gh) camPos.y = gh;
+    camera.position.copy(camPos); camLook.copy(gp); camera.lookAt(gp);
+  } else {
+    _v1.set(glider.cgShift + glider.noseX * 0.55, 0.05, 0).applyQuaternion(glider.q).add(gp);
+    camera.position.copy(_v1);
+    camera.quaternion.copy(glider.q).multiply(new THREE.Quaternion().setFromAxisAngle(new V3(0, 1, 0), -Math.PI / 2));
+    camLook.copy(gp); fov = Math.max(S.fov, 60);
+  }
+  camFov = lerp(camFov, fov, 1 - Math.exp(-dt * 6));
+  if (Math.abs(camera.fov - camFov) > 0.01) { camera.fov = camFov; camera.updateProjectionMatrix(); }
+  camera.near = S.cam === 'fpv' ? 0.05 : 0.1;
+  sun.position.copy(gp).addScaledVector(SUN_DIR, 200); sun.target.position.copy(gp);
+  sky.position.copy(camera.position);
+}
+
+// =====================================================================
+//  HUD
+// =====================================================================
+let msgTimer = 0;
+function showMsg(t, s, dur) { $('msgT').textContent = t || ''; $('msgS').textContent = s || ''; msgTimer = dur || 0; }
+function applyHudVis() { for (const id of ['tele', 'wind', 'keys', 'padTag']) $(id).classList.toggle('hidden', !S.showHud); $('sticks').classList.toggle('hidden', !S.showSticks); }
+let hudT = 0;
+const CAM_NAMES = { pilote: 'Vue pilote', poursuite: 'Poursuite', fpv: 'FPV' };
+function updateHUD(dt) {
+  if (msgTimer > 0 && msgTimer < 1e8) { msgTimer -= dt; if (msgTimer <= 0) showMsg('', '', 0); }
+  const sm = S.stickMode === 1;
+  const thrY = 1 - 2 * IN.crow;
+  const L = sm ? [IN.rud, IN.ele] : [IN.rud, -thrY], R = sm ? [IN.ail, -thrY] : [IN.ail, IN.ele];
+  $('gL').style.left = (50 + L[0] * 40) + '%'; $('gL').style.top = (50 + L[1] * 40) + '%';
+  $('gR').style.left = (50 + R[0] * 40) + '%'; $('gR').style.top = (50 + R[1] * 40) + '%';
+  $('hCrow').style.height = (IN.crow * 100) + '%';
+  const v = GAME.vario, vb = $('hVarBar'), w = Math.min(50, Math.abs(v) / 5 * 50);
+  vb.style.width = w + '%'; vb.style.left = v >= 0 ? '50%' : (50 - w) + '%'; vb.style.background = v >= 0 ? 'var(--ok)' : 'var(--bad)';
+  const fwd = camera.getWorldDirection(_v2), camYaw = Math.atan2(fwd.x, fwd.z), wa = Math.atan2(WIND.dx, WIND.dz);
+  $('windArrow').style.transform = `rotate(${-(wa - camYaw)}rad)`;
+  hudT -= dt; if (hudT > 0) return; hudT = 0.1;
+  const g = glider;
+  $('hAlt').textContent = (g.pos.y - (PILOT_EYE.y - 1.7)).toFixed(0);
+  $('hSpd').textContent = (GAME.state === 'hand' ? 0 : g.airspeed * 3.6).toFixed(0);
+  $('hVar').textContent = (v >= 0 ? '+' : '') + v.toFixed(1);
+  $('hDist').textContent = g.pos.distanceTo(PILOT_EYE).toFixed(0);
+  $('hTime').textContent = fmtTime(GAME.flightT);
+  $('hWind').textContent = S.wind.toFixed(S.wind % 1 ? 1 : 0);
+  $('hCam').textContent = CAM_NAMES[S.cam] + ' · ' + FM_NAMES[S.fmIdx] + (GAME.paused ? ' · pause' : '') + (glider.motorOn ? ' · MOTEUR' : '') + (glider.tow ? ' · SANDOW' : '');
+  $('padTag').textContent = IN.pad ? '🎮 ' + IN.pad.id.replace(/\(.*?\)/g, '').trim().slice(0, 40) : 'Clavier (aucune radio détectée)';
+  const task = $('task');
+  if (S.mode === 'libre') task.classList.add('hidden');
+  else {
+    task.classList.remove('hidden');
+    const best = S.best[bestKey()];
+    if (S.mode === 'f3f') {
+      $('taskTitle').textContent = 'Course F3F';
+      let val = '--', sub = '';
+      if (F3F.st === 'idle') sub = 'Lancez, puis sortez par la base A (orange)';
+      else if (F3F.st === 'wait') { sub = `Sortez par la base A · ${Math.max(0, 30 - (GAME.simT - F3F.launchT)).toFixed(0)} s`; }
+      else if (F3F.st === 'armed') sub = 'Entrez dans le parcours par A';
+      else if (F3F.st === 'run') { val = (GAME.simT - F3F.t0).toFixed(1) + ' s'; sub = `Base ${F3F.legs}/10 → ${F3F.next === 'B' ? 'B (bleue)' : 'A (orange)'}`; }
+      else if (F3F.st === 'done') { val = F3F.result.toFixed(2) + ' s'; sub = 'Terminé'; }
+      $('taskVal').textContent = val; $('taskSub').textContent = sub + (best ? ` · record ${best.toFixed(2)} s` : '');
+    } else if (S.mode === 'atterro') {
+      $('taskTitle').textContent = 'Précision atterrissage';
+      $('taskVal').textContent = GAME.lastScore ? GAME.lastScore.pts + ' pts' : '--';
+      $('taskSub').textContent = `Cible : ${Math.hypot(g.pos.x - TARGET.x, g.pos.z - TARGET.z).toFixed(0)} m` + (best !== undefined ? ` · record ${best} pts` : '');
+    } else {
+      $('taskTitle').textContent = 'Durée thermique';
+      $('taskVal').textContent = fmtTime(GAME.flightT);
+      $('taskSub').textContent = best ? 'Record ' + fmtTime(best) : 'Trouvez les ascendances';
+    }
+  }
+}
+
+// =====================================================================
+//  Menu
+// =====================================================================
+function toggleMenu(force) {
+  const open = force !== undefined ? force : !GAME.menu;
+  GAME.menu = open; $('menu').classList.toggle('hidden', !open);
+  if (open) { $('btnFly').textContent = GAME.started ? 'Reprendre ▸' : 'Voler ▸'; refreshPadUI(); }
+  else { if (document.activeElement) document.activeElement.blur(); audioInit(); GAME.started = true; }
+}
+function buildMenu() {
+  document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => {
+    document.querySelectorAll('#tabs button').forEach(x => x.classList.toggle('on', x === b));
+    document.querySelectorAll('.tab').forEach(t => t.classList.toggle('on', t.id === 'tab-' + b.dataset.tab));
+  });
+  const gl = $('gliderList');
+  GLIDERS.forEach(d => {
+    const el = document.createElement('div'); el.className = 'gcard'; el.dataset.id = d.id;
+    const A = defArea(d), span = defSpan(d);
+    el.innerHTML = `<div class="gn">${d.name}</div><div class="gc">${d.cat}</div><div class="gd">${d.desc}</div><div class="gs">${span.toFixed(2)} m · ${Math.round(d.mass * 1000)} g · ${(d.mass * 1000 / (A * 100)).toFixed(0)} g/dm²<br>${d.tailName}</div>`;
+    el.onclick = () => { S.glider = d.id; save(); syncCards(); setGlider(d.id); };
+    gl.appendChild(el);
+  });
+  Object.entries(MAPS).forEach(([k, m]) => {
+    const b = document.createElement('button'); b.textContent = m.name; b.dataset.v = k;
+    b.onclick = () => { if (k === S.map) return; S.map = k; save(); $('loading').textContent = 'Chargement de la carte « ' + m.name + ' »…'; $('loading').classList.remove('hidden'); setTimeout(() => location.reload(), 50); };
+    $('mapList').appendChild(b);
+  });
+  const ml = $('modeList');
+  Object.entries(MODES).forEach(([k, m]) => {
+    const b = document.createElement('button'); b.textContent = m.name; b.dataset.v = k;
+    b.onclick = () => {
+      const prev = S.mode; S.mode = k;
+      if (k === 'thermique') { S.wind = 2.5; S.thermals = true; S.thermalStr = Math.max(S.thermalStr, 1.3); }
+      else if (prev === 'thermique' && S.wind < 4) S.wind = 8;
+      save(); syncInputs(); syncSegs(); thermalsInit(); GAME.lastScore = null; toHand();
+    };
+    ml.appendChild(b);
+  });
+  const R = (id, get, set, fmt, after) => {
+    const el = $(id), out = $(id + 'V') || $(id.replace(/R$/, '') + 'V');
+    const upd = () => { if (out) out.textContent = fmt(+el.value); };
+    el._sync = () => { el.value = get(); upd(); };
+    el._sync();
+    el.addEventListener('input', () => { set(+el.value); upd(); save(); if (after) after(); });
+  };
+  R('ballast', () => S.ballast, v => S.ballast = v, v => v ? `+${v} % (${(glider ? glider.def.mass * v / 100 * 1000 : 0).toFixed(0)} g)` : 'aucun', () => setGlider(S.glider));
+  R('windR', () => S.wind, v => S.wind = v, v => `${v} m/s · ${(v * 3.6).toFixed(0)} km/h`, () => thermalsInit());
+  R('windDir', () => S.windDir, v => S.windDir = v, v => v === 0 ? 'face à la pente' : v > 0 ? `${v}° de droite` : `${-v}° de gauche`, () => { updateWindDir(); if (GAME.state === 'hand') placeHand(); });
+  R('turb', () => S.turb, v => S.turb = v, v => v + ' %');
+  R('hour', () => S.hour, v => S.hour = v, v => `${Math.floor(v)}h${String(Math.round((v % 1) * 60)).padStart(2, '0')}`, () => setSun());
+  R('thStr', () => S.thermalStr, v => S.thermalStr = v, v => '×' + v.toFixed(1));
+  R('expoA', () => S.expo.ail, v => S.expo.ail = v, v => v + ' %');
+  R('expoE', () => S.expo.ele, v => S.expo.ele = v, v => v + ' %');
+  R('expoR', () => S.expo.rud, v => S.expo.rud = v, v => v + ' %');
+  R('rateA', () => S.rates.ail, v => S.rates.ail = v, v => v + ' %', () => glider.setRates());
+  R('rateE', () => S.rates.ele, v => S.rates.ele = v, v => v + ' %', () => glider.setRates());
+  R('rateR', () => S.rates.rud, v => S.rates.rud = v, v => v + ' %', () => glider.setRates());
+  R('ailRud', () => S.ailRud, v => S.ailRud = v, v => v + ' %');
+  R('kbSens', () => S.kbSens, v => S.kbSens = v, v => v + ' %');
+  R('zoom', () => S.zoom, v => S.zoom = v, v => v ? v + ' %' : 'désactivé');
+  R('fov', () => S.fov, v => S.fov = v, v => v + '°');
+  R('headLag', () => S.headLag, v => S.headLag = v, v => v + ' %');
+  R('volume', () => S.volume, v => S.volume = v, v => v + ' %');
+  const C = (id, after) => { const el = $(id); el._sync = () => el.checked = !!S[id]; el._sync(); el.onchange = () => { S[id] = el.checked; save(); if (after) after(); }; };
+  C('thermals'); C('vario'); C('windSound'); C('showHud', applyHudVis); C('showSticks', applyHudVis); C('showThermals', syncInputs); C('autoReset');
+  const st2 = $('showThermals2'); st2._sync = () => st2.checked = !!S.showThermals; st2._sync();
+  st2.onchange = () => { S.showThermals = st2.checked; save(); syncInputs(); };
+  const seg = (id, key, conv, after) => document.querySelectorAll(`#${id} button`).forEach(b => b.onclick = () => { S[key] = conv(b.dataset.v); save(); syncSegs(); if (after) after(); });
+  seg('camSeg', 'cam', v => v);
+  seg('stickModeSeg', 'stickMode', v => +v);
+  seg('qualSeg', 'quality', v => v, () => location.reload());
+  $('btnFly').onclick = () => toggleMenu(false);
+  $('fmAuto').onclick = () => { const M = S.fm[glider.def.id]; M[0].ele = glider.modeEle(M[0], 1.35); M[1].ele = glider.modeEle(M[1], 1.0); M[2].ele = glider.modeEle(M[2], 0.85); save(); buildFmTable(); };
+  $('fmReset').onclick = () => { S.fm[glider.def.id] = defaultModes(glider); save(); buildFmTable(); };
+  $('btnCal').onclick = () => toggleCal();
+  $('btnPadReset').onclick = () => {
+    const pad = getPad();
+    if (pad) { S.padMaps[pad.id] = structuredClone(pad.mapping === 'standard' ? GAMEPAD_DEFAULT : DEFAULTS.pad); } else S.pad = structuredClone(DEFAULTS.pad);
+    save(); refreshPadUI();
+  };
+  buildMapTable();
+  syncCards(); syncSegs();
+}
+function syncCards() { document.querySelectorAll('.gcard').forEach(c => c.classList.toggle('on', c.dataset.id === S.glider)); }
+const FM_ROWS = [
+  ['camF', 'Carrossage volets (°)', -6, 12, 0.5, g => g.panels.some(p => p.dkey === 'flapR')],
+  ['camA', 'Carrossage ailerons / élevons (°)', -5, 8, 0.5, g => g.panels.some(p => p.dkey === 'ailR' || p.dkey === 'elevR')],
+  ['ele', 'Compensation profondeur (°, + = piqué)', -8, 8, 0.1, () => true],
+  ['ailRate', 'Débattement ailerons (%)', 30, 150, 5, () => true],
+  ['eleRate', 'Débattement profondeur (%)', 30, 150, 5, () => true],
+  ['snap', 'Snap-flap : volets à cabrer (°)', 0, 12, 0.5, g => g.panels.some(p => p.dkey === 'flapR' || p.dkey === 'ailR')]];
+function buildFmTable() {
+  const t = $('fmTable'), id = glider.def.id, M = S.fm[id];
+  $('fmInfo').innerHTML = `Modes de vol de <b>${glider.def.name}</b> — mode actif : <b>${FM_NAMES[S.fmIdx]}</b>`;
+  let h = '<tr><th></th>' + FM_NAMES.map((n, i) => `<th class="${i === S.fmIdx ? 'on' : ''}">${i + 1}. ${n}</th>`).join('') + '</tr>';
+  for (const [k, label, mn, mx, stp, ok] of FM_ROWS) {
+    const en = ok(glider);
+    h += `<tr><td>${label}</td>` + M.map((m, i) => `<td><input type="number" data-k="${k}" data-i="${i}" min="${mn}" max="${mx}" step="${stp}" value="${m[k]}" ${en ? '' : 'disabled'}></td>`).join('') + '</tr>';
+  }
+  t.innerHTML = h;
+  t.querySelectorAll('input').forEach(el => el.onchange = () => {
+    const v = clamp(parseFloat(el.value) || 0, +el.min, +el.max); el.value = v;
+    S.fm[id][+el.dataset.i][el.dataset.k] = v; save();
+  });
+}
+function syncSegs() {
+  document.querySelectorAll('#modeList button').forEach(b => b.classList.toggle('on', b.dataset.v === S.mode));
+  document.querySelectorAll('#mapList button').forEach(b => b.classList.toggle('on', b.dataset.v === (MAPS[S.map] ? S.map : 'colline')));
+  $('mapHelp').textContent = MAP.desc;
+  $('modeHelp').textContent = MODES[S.mode].help;
+  document.querySelectorAll('#camSeg button').forEach(b => b.classList.toggle('on', b.dataset.v === S.cam));
+  document.querySelectorAll('#stickModeSeg button').forEach(b => b.classList.toggle('on', +b.dataset.v === S.stickMode));
+  document.querySelectorAll('#qualSeg button').forEach(b => b.classList.toggle('on', b.dataset.v === S.quality));
+  world.f3f && (world.f3f.visible = S.mode === 'f3f');
+}
+function syncInputs() { document.querySelectorAll('input').forEach(el => el._sync && el._sync()); updateWindDir(); }
+
+// ---- affectation radio ----
+const FN = [
+  { k: 'ail', name: 'Ailerons', hint: 'Manche des ailerons vers la DROITE' },
+  { k: 'ele', name: 'Profondeur', hint: 'TIREZ le manche de profondeur (cabrer)' },
+  { k: 'rud', name: 'Dérive', hint: 'Manche de dérive vers la DROITE' },
+  { k: 'thr', name: 'Aérofreins / crow', hint: 'Manche des gaz en position AÉROFREINS SORTIS' },
+  { k: 'fm', name: 'Modes de vol (inter 3 pos.)', hint: "Basculez l'inter des modes de vol" },
+  { k: 'launch', name: 'Lancer / replacer', hint: 'Appuyez sur un bouton ou basculez un inter' }
+];
+const DET = { fn: null, snapA: null, snapB: null, t0: 0 };
+const CAL = { on: false, min: [], max: [] };
+function buildMapTable() {
+  const t = $('mapTable'); t.innerHTML = '';
+  FN.forEach(f => {
+    const tr = document.createElement('tr');
+    if (f.k === 'launch') tr.innerHTML = `<td>${f.name}</td><td id="lb_${f.k}" colspan="2"></td><td><button class="btn det" id="det_${f.k}">Détecter</button></td>`;
+    else {
+      let opts = '<option value="-1">— aucun —</option>'; for (let i = 0; i < 8; i++) opts += `<option value="${i}">Axe ${i + 1}</option>`;
+      if (f.k === 'thr') opts += '<option value="b6">Gâchette L2</option><option value="b7">Gâchette R2</option>';
+      tr.innerHTML = `<td>${f.name}</td><td><select id="ax_${f.k}">${opts}</select></td><td><label class="check" style="padding:0"><input type="checkbox" id="inv_${f.k}"> inverser</label></td><td><button class="btn det" id="det_${f.k}">Détecter</button></td>`;
+    }
+    t.appendChild(tr);
+    if (f.k !== 'launch') {
+      $('ax_' + f.k).onchange = e => { const v = e.target.value; if (v[0] === 'b') { PM[f.k].axis = -1; PM[f.k].btn = +v.slice(1); } else { PM[f.k].axis = +v; PM[f.k].btn = -1; } save(); };
+      $('inv_' + f.k).onchange = e => { PM[f.k].inv = e.target.checked; save(); };
+    }
+    $('det_' + f.k).onclick = () => startDetect(f.k);
+  });
+}
+function refreshPadUI() {
+  if (!$('ax_ail')) return;
+  const pad = getPad(), st = $('padStatus'), pads = listPads();
+  PM = padMap(pad);
+  if (pad) {
+    st.className = 'status ok';
+    const sel = pads.length > 1 ? ` <select id="padSel">${pads.map(p => `<option ${p.id === pad.id ? 'selected' : ''}>${p.id.replace(/</g, '')}</option>`).join('')}</select>` : ` <b>${pad.id.replace(/</g, '')}</b>`;
+    st.innerHTML = `✅ ${pad.mapping === 'standard' ? 'Manette' : 'Radio / joystick'} :${sel} — ${pad.axes.length} axes, ${pad.buttons.length} boutons`;
+    if ($('padSel')) $('padSel').onchange = e => { S.padId = e.target.value; save(); refreshPadUI(); };
+  }
+  else { st.className = 'status'; st.innerHTML = 'Aucune radio détectée. Branchez-la en USB (mode « Joystick »), puis <b>bougez un manche</b>.'; }
+  FN.forEach(f => {
+    if (f.k === 'launch') { const L = PM.launch; $('lb_launch').textContent = L.index < 0 ? 'aucun' : L.type === 'button' ? `Bouton ${L.index + 1}` : `Axe ${L.index + 1} (${L.dir > 0 ? '+' : '−'})`; }
+    else { const m = PM[f.k]; $('ax_' + f.k).value = (m.axis < 0 && m.btn >= 0) ? 'b' + m.btn : m.axis; $('inv_' + f.k).checked = !!m.inv; }
+    const b = $('det_' + f.k); b.classList.toggle('wait', DET.fn === f.k); b.textContent = DET.fn === f.k ? f.hint + '…' : 'Détecter';
+  });
+  $('btnCal').textContent = CAL.on ? 'Terminer (relâchez les manches au centre)' : 'Calibrer les manches';
+  $('btnCal').classList.toggle('wait', CAL.on);
+}
+function startDetect(fn) {
+  const pad = getPad();
+  if (!pad) { $('padStatus').innerHTML = '⚠️ Aucune radio détectée : bougez un manche pour la réveiller, puis réessayez.'; return; }
+  DET.fn = fn; DET.snapA = [...pad.axes]; DET.snapB = pad.buttons.map(b => b.pressed); DET.t0 = performance.now(); refreshPadUI();
+}
+function detectTick(pad) {
+  if (!DET.fn) return;
+  if (performance.now() - DET.t0 > 12000) { DET.fn = null; refreshPadUI(); return; }
+  if (DET.fn === 'launch') {
+    for (let i = 0; i < pad.buttons.length; i++) if (pad.buttons[i].pressed && !DET.snapB[i]) { PM.launch = { type: 'button', index: i, dir: 1 }; DET.fn = null; break; }
+    if (DET.fn) {
+      const used = ['ail', 'ele', 'rud', 'thr'].map(k => PM[k].axis);
+      for (let i = 0; i < pad.axes.length; i++) { if (used.includes(i)) continue; const d = pad.axes[i] - DET.snapA[i]; if (Math.abs(d) > 0.9) { PM.launch = { type: 'axis', index: i, dir: Math.sign(pad.axes[i]) || 1 }; DET.fn = null; break; } }
+    }
+    if (!DET.fn) { save(); refreshPadUI(); IN.launchPrev = true; }
+    return;
+  }
+  if (DET.fn === 'thr') {
+    for (const bi of [6, 7]) { const b = pad.buttons[bi]; if (b && b.value > 0.6 && !DET.snapB[bi]) { PM.thr = { axis: -1, btn: bi, inv: false }; DET.fn = null; save(); refreshPadUI(); return; } }
+  }
+  let bi = -1, bd = 0;
+  for (let i = 0; i < pad.axes.length; i++) { const d = pad.axes[i] - DET.snapA[i]; if (Math.abs(d) > Math.abs(bd)) { bd = d; bi = i; } }
+  if (Math.abs(bd) > 0.5) {
+    PM[DET.fn].axis = bi; PM[DET.fn].btn = -1;
+    PM[DET.fn].inv = DET.fn === 'thr' ? bd > 0 : bd < 0;
+    DET.fn = null; save(); refreshPadUI();
+  }
+}
+function toggleCal() {
+  const pad = getPad(); if (!pad) { startDetect('ail'); return; }
+  if (!CAL.on) { CAL.on = true; CAL.min = [...pad.axes]; CAL.max = [...pad.axes]; }
+  else {
+    CAL.on = false;
+    pad.axes.forEach((v, i) => { if (CAL.max[i] - CAL.min[i] > 0.5) PM.cal[i] = { min: CAL.min[i], max: CAL.max[i], center: clamp(v, CAL.min[i] + 0.05, CAL.max[i] - 0.05) }; });
+    save();
+  }
+  refreshPadUI();
+}
+function calTick(pad) { if (!CAL.on) return; pad.axes.forEach((v, i) => { CAL.min[i] = Math.min(CAL.min[i] ?? v, v); CAL.max[i] = Math.max(CAL.max[i] ?? v, v); }); }
+function updateAxesLive() {
+  const box = $('axesLive'), pad = IN.pad;
+  if (!pad) { box.innerHTML = ''; return; }
+  if (box.childElementCount !== pad.axes.length) {
+    box.innerHTML = pad.axes.map((_, i) => `<div class="ax">Axe ${i + 1} <span id="axv${i}"></span><div class="bar"><i id="axb${i}"></i></div></div>`).join('');
+  }
+  pad.axes.forEach((v, i) => { const b = $('axb' + i); if (b) b.style.left = `calc(${(v + 1) * 50}% - 1px)`; const t = $('axv' + i); if (t) t.textContent = v.toFixed(2); });
+}
+
+// =====================================================================
+//  Boucle principale
+// =====================================================================
+const DT = 1 / 500;
+let last = performance.now(), padUiT = 0;
+const _tilt = new V3();
+function updateThermalViz() {
+  const on = S.showThermals && S.thermals;
+  world.thCols.forEach((m, i) => {
+    const th = TH.list[i];
+    if (!on || !th) { m.visible = false; return; }
+    const env = Math.sin(Math.PI * clamp(th.age / th.life, 0, 1)), s = th.w * S.thermalStr * TH.sun * env;
+    m.visible = s > 0.15;
+    m.position.set(th.x, th.g, th.z); m.scale.set(th.R, th.top, th.R);
+    const lean = S.wind / (th.w * S.thermalStr + 1.5) * 0.5;
+    _tilt.set(WIND.dz, 0, -WIND.dx); if (_tilt.lengthSq() < 1e-6) _tilt.set(1, 0, 0);
+    m.quaternion.setFromAxisAngle(_tilt.normalize(), Math.atan(lean));
+    const dc = Math.hypot(camera.position.x - th.x, camera.position.z - th.z) / (th.R * 2.5);   // estompée si la caméra est dedans
+    m.material.opacity = clamp(0.04 + 0.045 * s, 0.04, 0.2) * clamp(dc, 0.15, 1);
+  });
+  drawRadar(on);
+}
+function drawRadar(on) {
+  const cv = $('radar'); on = on && S.showHud;
+  cv.classList.toggle('hidden', !on); if (!on) return;
+  const ctx = cv.getContext('2d'), W = cv.width, H = cv.height, cx = W / 2, cy = H * 0.64, k = (W / 2 - 10) / 700;
+  const P = (x, z) => [cx - (x - PILOT.x) * k, cy - (z - PILOT.z) * k];
+  ctx.clearRect(0, 0, W, H);
+  ctx.strokeStyle = 'rgba(255,255,255,0.12)'; ctx.lineWidth = 1;
+  for (const r of [250, 500]) { ctx.beginPath(); ctx.arc(cx, cy, r * k, 0, 6.2832); ctx.stroke(); }
+  ctx.strokeStyle = 'rgba(255,190,110,0.7)'; ctx.lineWidth = 1.5; ctx.beginPath();
+  if (MAP.edge) for (let x = -900; x <= 900; x += 30) { const [sx, sy] = P(x, MAP.edge(x)); if (x === -900) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy); }
+  ctx.stroke();
+  const gy = glider.pos.y; ctx.font = '10px system-ui,sans-serif';
+  for (const th of TH.list) {
+    const env = Math.sin(Math.PI * clamp(th.age / th.life, 0, 1)), s = th.w * S.thermalStr * TH.sun * env;
+    if (s < 0.15) continue;
+    thermalCenter(th, Math.max(10, gy - th.g), _tc);
+    const [sx, sy] = P(_tc.x, _tc.z), rr = Math.max(4, _tc.R * k * 1.3);
+    ctx.fillStyle = `rgba(80,255,150,${clamp(0.15 + 0.17 * s, 0.15, 0.75)})`;
+    ctx.beginPath(); ctx.arc(sx, sy, rr, 0, 6.2832); ctx.fill();
+    ctx.fillStyle = '#d6ffe4'; ctx.fillText('+' + s.toFixed(1), sx + rr + 2, sy + 3);
+  }
+  const [px, py] = P(PILOT.x, PILOT.z); ctx.fillStyle = '#5cbcff'; ctx.beginPath(); ctx.arc(px, py, 3.5, 0, 6.2832); ctx.fill();
+  let [gx, gz] = P(glider.pos.x, glider.pos.z); gx = clamp(gx, 6, W - 6); gz = clamp(gz, 6, H - 6);
+  _v1.set(1, 0, 0).applyQuaternion(glider.q);
+  ctx.save(); ctx.translate(gx, gz); ctx.rotate(Math.atan2(-_v1.z, -_v1.x) + Math.PI / 2);
+  ctx.fillStyle = '#ff9a4a'; ctx.beginPath(); ctx.moveTo(0, -7); ctx.lineTo(5, 5); ctx.lineTo(0, 2); ctx.lineTo(-5, 5); ctx.closePath(); ctx.fill(); ctx.restore();
+  ctx.fillStyle = 'rgba(255,255,255,0.75)'; ctx.fillText('Radar thermiques · face au vent ↑', 8, 14);
+  ctx.fillStyle = 'rgba(255,255,255,0.45)'; ctx.fillText('250 m', cx + 250 * k * 0.7, cy - 250 * k * 0.72);
+}
+function updateBirds(dt) {
+  if (!world.birds) return;
+  const life = t => Math.sin(Math.PI * clamp(t.age / t.life, 0, 1));
+  for (const b of world.birds) {
+    let th = TH.list[b.th];
+    if (!S.thermals) { b.g.visible = false; continue; }
+    if (!th || life(th) < 0.25 || b.h > th.top - 40) {
+      let best = -1, bs = 0;
+      TH.list.forEach((t, i) => { const e = life(t), sc = t.w * e; if (e > 0.4 && sc > bs && !world.birds.some(o => o !== b && o.th === i)) { bs = sc; best = i; } });
+      b.th = best; if (best < 0) { b.g.visible = false; continue; }
+      th = TH.list[best]; b.h = 35 + Math.random() * 70; b.ang = Math.random() * 6.28;
+    }
+    b.g.visible = true;
+    b.h = Math.max(20, b.h + (th.w * S.thermalStr * TH.sun * life(th) * 0.7 - 0.4) * dt);
+    thermalCenter(th, b.h, _tc);
+    const r = _tc.R * 0.55; b.ang += 9 / r * dt * b.dir;
+    b.g.position.set(_tc.x + Math.cos(b.ang) * r, th.g + b.h, _tc.z + Math.sin(b.ang) * r);
+    const hx = -Math.sin(b.ang) * b.dir, hz = Math.cos(b.ang) * b.dir;
+    b.g.rotation.set(b.dir * 28 * DEG, Math.atan2(-hz, hx), 0, 'YXZ');
+    if (b.flap <= 0 && Math.random() < dt * 0.08) b.flap = 1.2;
+    b.flap -= dt;
+    const fl = b.flap > 0 ? Math.sin(b.flap * 14) * 0.55 : 0;
+    b.wr.rotation.x = -(0.12 + fl); b.wl.rotation.x = 0.12 + fl;
+  }
+}
+function updateThermalParts(dt) {
+  const P = world.parts; P.visible = S.showThermals && S.thermals;
+  if (!P.visible) return;
+  const arr = P.geometry.attributes.position.array;
+  world.partData.forEach((d, i) => {
+    const th = TH.list[d.th]; if (!th) return;
+    const env = Math.sin(Math.PI * clamp(th.age / th.life, 0, 1));
+    d.h += (th.w * S.thermalStr * TH.sun * env * 0.9 + 0.4) * dt * 4;
+    if (d.h > th.top) d.h = 0;
+    thermalCenter(th, d.h, _tc);
+    const r = d.r * _tc.R;
+    arr[i * 3] = _tc.x + Math.cos(d.a) * r; arr[i * 3 + 1] = th.g + d.h; arr[i * 3 + 2] = _tc.z + Math.sin(d.a) * r;
+  });
+  P.geometry.attributes.position.needsUpdate = true;
+}
+function frame(now) {
+  requestAnimationFrame(frame);
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  checkResize();
+  updateInput(dt);
+  const running = !GAME.menu && !GAME.paused;
+  if (running) {
+    glider.mix(IN);
+    if (GAME.state === 'hand') { placeHand(); GAME.simT += dt; }
+    else {
+      const t0 = GAME.simT, x0 = glider.pos.x;
+      GAME.acc += dt; let n = 0;
+      while (GAME.acc >= DT && n < 40) { glider.step(DT, GAME.simT); GAME.simT += DT; GAME.acc -= DT; n++; }
+      if (n >= 40) GAME.acc = 0;
+      if (GAME.state === 'flying') {
+        GAME.flightT += dt;
+        if (S.mode === 'f3f') f3fUpdate(x0, glider.pos.x, t0, GAME.simT);
+        if (glider.crashed) onCrash();
+        else if (glider.onGround && glider.vel.length() < 0.35 && glider.w.length() < 0.8) { GAME.landT += dt; if (GAME.landT > 0.7) onLanded(); }
+        else GAME.landT = 0;
+        if (glider.pos.distanceTo(PILOT_EYE) > 1600 || glider.pos.y < WATER - 2) { showMsg('Hors de portée', 'Planeur replacé', 2); toHand(); }
+      } else {
+        GAME.endT += dt;
+        if (GAME.state === 'crashed' && S.autoReset && GAME.endT > 2.5) toHand();
+      }
+    }
+    thermalsUpdate(dt);
+    const vy = GAME.state === 'flying' ? glider.vel.y : 0;
+    GAME.vario = lerp(GAME.vario, vy, 1 - Math.exp(-dt / 0.45));
+    if (world.water) { const o = world.water.material.normalMap.offset; o.x += dt * 0.010; o.y += dt * 0.006; }
+    world.clouds.position.x += WIND.dx * S.wind * 1.6 * dt; world.clouds.position.z += WIND.dz * S.wind * 1.6 * dt;
+    if (Math.abs(world.clouds.position.x) > 4000) world.clouds.position.x *= -0.98;
+    if (Math.abs(world.clouds.position.z) > 4000) world.clouds.position.z *= -0.98;
+  }
+  // manche à air
+  windBase(world.sockPos.x, world.sockPos.y, world.sockPos.z);
+  turbAt(world.sockPos.x, world.sockPos.y, world.sockPos.z, GAME.simT, WB.turbA, TB);
+  const wx = WB.x + TB[0], wz = WB.z + TB[2], ws = Math.hypot(wx, wz);
+  world.sock.rotation.set(0, Math.atan2(-wz, wx), -(1 - clamp(ws / 7, 0, 1)) * 75 * DEG + Math.sin(GAME.simT * 7) * 0.03, 'YZX');
+  updateThermalParts(running ? dt : 0);
+  if (running) updateBirds(dt);
+  updateThermalViz();
+  glider.blendModes(dt);
+  glider.sync(dt);
+  world.rope.visible = world.stake.visible = !!glider.tow;
+  if (glider.tow) {
+    const a = world.rope.geometry.attributes.position, t = glider.tow.anchor;
+    a.setXYZ(0, glider.pos.x, glider.pos.y, glider.pos.z); a.setXYZ(1, t.x, t.y, t.z); a.needsUpdate = true;
+    world.stake.position.set(t.x, t.y + 0.2, t.z);
+  }
+  updateCamera(dt);
+  updateHUD(dt);
+  audioUpdate(dt, GAME.vario, PILOT_EYE);
+  if (GAME.menu) { padUiT -= dt; if (padUiT <= 0) { padUiT = 0.05; updateAxesLive(); if (!!IN.pad !== $('padStatus').classList.contains('ok')) refreshPadUI(); } }
+  renderer.render(scene, camera);
+}
+
+// =====================================================================
+//  Démarrage
+// =====================================================================
+setTimeout(() => {
+  const tStart = performance.now();
+  PILOT.y = height(PILOT.x, PILOT.z);
+  PILOT_EYE.set(PILOT.x, PILOT.y + 1.7, PILOT.z);
+  setSun();
+  buildWorld();
+  thermalsInit();
+  buildMenu();
+  syncInputs();
+  applyHudVis();
+  setGlider(S.glider);
+  camLook.copy(PILOT_EYE).addScaledVector(intoWind(), 60);
+  $('loading').classList.add('hidden');
+  console.log('PenteSim prêt en', Math.round(performance.now() - tStart), 'ms');
+  refreshPadUI();
+  requestAnimationFrame(frame);
+  window.SIM = { get glider() { return glider; }, S, GAME, WB, windBase, launch, toHand, height, baseHeight, TH, IN, F3F, setGlider, camera, renderer, scene, world, updateBirds, thermalsUpdate, thermalsInit, thermalLift };
+}, 30);
+</script>
+</body>
+</html>
