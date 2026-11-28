@@ -199,13 +199,13 @@ kbd{font:11px ui-monospace,Consolas,monospace;background:rgba(255,255,255,.1);bo
         <div class="grid2">
           <div class="field"><label>Vitesse du vent <span id="windV"></span></label><input type="range" id="windR" min="0" max="18" step="0.5"></div>
           <div class="field"><label>Direction du vent <span id="windDirV"></span></label><input type="range" id="windDir" min="-60" max="60" step="5"></div>
-          <div class="field"><label>Turbulence / rafales <span id="turbV"></span></label><input type="range" id="turb" min="0" max="100" step="5"></div>
+          <div class="field"><label>Rafales et turbulence <span id="turbV"></span></label><input type="range" id="turb" min="0" max="100" step="5"></div>
           <div class="field"><label>Heure <span id="hourV"></span></label><input type="range" id="hour" min="6.5" max="19.5" step="0.25"></div>
           <div class="field"><label>Force des thermiques <span id="thStrV"></span></label><input type="range" id="thStr" min="0.3" max="2" step="0.1"></div>
           <label class="check"><input type="checkbox" id="thermals"> Thermiques actifs (bulles qui dérivent avec le vent)</label>
           <label class="check"><input type="checkbox" id="showThermals2"> Visualiser les thermiques : colonnes, bulles et radar (touche T)</label>
         </div>
-        <p class="help">L'ascendance de pente est calculée à partir du relief : plus le vent est fort et perpendiculaire à la pente, plus la bande d'ascendance est haute. Derrière la crête, l'air est plus turbulent (rotor).</p>
+        <p class="help">Le vent n'est jamais constant : des rafales et des sautes de direction arrivent de l'amont, toutes les quelques secondes à quelques minutes, et la bande d'ascendance respire avec elles. Plus le relief est grand, plus elle monte haut ; l'air accélère sur la crête. Le vent est freiné près du sol, surtout au-dessus des bois et des villages, et reste lisse quand il arrive de la mer ou d'un lac. Sous le vent d'une crête, d'un bois ou d'un bâtiment, l'air retombe, tourbillonne et peut même souffler à l'envers près du sol (rotor). L'après-midi, le soleil rend l'air plus agité ; en fin de journée, il se calme. Une bulle thermique aspire l'air autour d'elle : la manche à air tourne quand elle passe.</p>
       </section>
 
       <section id="tab-radio" class="tab">
@@ -278,7 +278,6 @@ kbd{font:11px ui-monospace,Consolas,monospace;background:rgba(255,255,255,.1);bo
 import * as THREE from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { mergeVertices, mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { CSM } from 'three/addons/csm/CSM.js';
 
 // =====================================================================
 //  Outils
@@ -397,7 +396,7 @@ const MAPS = {
   colline: { name: 'Colline', desc: "Longue crête de 60 à 80 m face au vent, vallée avec lacs et forêts, montagnes au loin.",
     base: baseColline, det: detColline, edge: ridgeZ, face: FACE, water: -6, pilot: [0, -6], target: [4, -50], sea: false, turb: 1 },
   falaise: { name: 'Bord de mer', desc: "Falaise de craie de 45 à 55 m au-dessus d'une plage et de la mer. Vent de mer laminaire, aucun thermique sur l'eau.",
-    base: baseFalaise, det: detFalaise, edge: edgeF, face: CFACE, water: 0, pilot: [0, -8], target: [6, -60], sea: true, turb: 0.55 },
+    base: baseFalaise, det: detFalaise, edge: edgeF, face: CFACE, water: 0, pilot: [0, -8], target: [6, -60], sea: true, turb: 0.85 },
   plaine: { name: 'Plaine', desc: "Grand terrain plat entre champs et haies : vol thermique, lancer au sandow (ou au javelot pour le DLG).",
     base: basePlaine, det: detPlaine, edge: null, face: 0, water: -3.5, pilot: [0, 0], target: [12, 45], sea: false, turb: 1, flat: true }
 };
@@ -534,52 +533,160 @@ function fieldAt(x, z) {
 }
 
 // =====================================================================
-//  Vent : couche limite, ascendance de pente, effet de crête, rotor, rafales
+//  Vent : couche limite selon le sol (herbe, bois, eau…), rafales et sautes de direction emportées
+//  par le vent (on les voit arriver de l'amont), ascendance et survitesse selon la taille du relief,
+//  abri et rotor sous le vent des crêtes, des bois et des bâtiments, turbulence fine, aspiration des thermiques
 // =====================================================================
-const WIND = { dx: 0, dz: -1 };
-function updateWindDir() { const a = S.windDir * DEG; WIND.dx = Math.sin(a); WIND.dz = -Math.cos(a); }
+const WIND = { dx: 0, dz: -1 };   // direction moyenne : vers où souffle le vent (il vient de +z quand windDir = 0)
+// le vent réglé est celui qu'on mesure au décollage (≈ 20 m au-dessus du pilote) : au large, il est plus faible d'autant
+// que le relief accélère l'air sur la crête (calcul refait quand la direction change)
+const WCAL = { k: 1, ready: false };
+function updateWindDir() { const a = S.windDir * DEG; WIND.dx = Math.sin(a); WIND.dz = -Math.cos(a); if (WCAL.ready) windCalib(); }
 updateWindDir();
+// la masse d'air avance avec le vent : rafales et tourbillons sont emportés (hypothèse de Taylor)
+const AIR = { ox: 0, oz: 0, t: 0 };
+function airAdvance(dt) { AIR.t += dt; AIR.ox += WIND.dx * S.wind * dt; AIR.oz += WIND.dz * S.wind * dt; }
 
-const TURB = [];
-(function () {
-  const r = rng(7);
-  for (let axis = 0; axis < 3; axis++) {
-    const modes = []; let norm = 0;
-    for (let k = 0; k < 8; k++) {
-      const lam = 5 * Math.pow(30, r());
-      const th = r() * Math.PI * 2, ph2 = (r() - 0.5) * 0.8, kk = 2 * Math.PI / lam;
-      const amp = Math.pow(lam, 0.33); norm += amp * amp / 2;
-      modes.push({ kx: kk * Math.cos(th) * Math.cos(ph2), ky: kk * Math.sin(ph2), kz: kk * Math.sin(th) * Math.cos(ph2), w: 0.05 + r() * 0.3, ph: r() * Math.PI * 2, amp });
-    }
-    const s = 1 / Math.sqrt(norm); modes.forEach(m => m.amp *= s); TURB.push(modes);
+// ---- rugosité du sol (z0) et obstacles (bois, bâtiments) : grille de 8 m autour du pilote ----
+const ROUGH = { n: 400, res: 8, half: 1600, lz: null, obs: null };
+const LZ_DEF = Math.log(0.04);
+const Z0_CLS = [0.03, 0.9, 0.9, 0.9, 0.6, 0.002, 0.05, 0.001, 0.08, 0.0003, 0.03, 0.03, 0.5, 0.0003];   // par classe du lieu réel
+const OBS_CLS = [0, 14, 14, 14, 8, 0, 0, 0, 0, 0, 0, 0, 6, 0];
+function coverAt(x, z) {   // → [ln z0, hauteur des obstacles en m]
+  const clear = Math.hypot(x - PILOT.x, z - PILOT.z) < 25 || Math.hypot(x - TARGET.x, z - TARGET.z) < 24;   // comme les arbres dessinés
+  if (MAP.real) { const c = MAP.cls(x, z) | 0; return [Math.log(Z0_CLS[c] ?? 0.03), clear ? 0 : OBS_CLS[c] || 0]; }
+  if (baseHeight(x, z) < WATER + 0.3) return [Math.log(0.0003), 0];   // lac, mer
+  let p = 0, lz = Math.log(0.03);
+  if (MAP === MAPS.plaine) {
+    if (Math.hypot(x - PILOT.x, z - PILOT.z) > 240) { p = clamp((fbm(x * 0.006 + 40, z * 0.006 - 12, 3) - 0.32) / 0.2, 0, 1); lz = Math.log(0.12); }   // bocage : haies et bosquets
+    else lz = Math.log(0.05);
+  } else if (MAP === MAPS.falaise) {
+    const d = z - edgeF(x);
+    if (d > CFACE) lz = Math.log(0.002);   // plage
+    else if (d < -140) p = clamp((fbm(x * 0.005 + 40, z * 0.005 - 12, 3) - 0.18) / 0.3, 0, 1);
+  } else {
+    const d = z - ridgeZ(x);
+    if (!(Math.abs(x) < 330 && d > -180 && d < FACE + 90)) p = clamp((fbm(x * 0.005 + 40, z * 0.005 - 12, 3) - 0.05) / 0.3, 0, 1);
   }
-})();
-const TB = [0, 0, 0];
-function turbAt(x, y, z, t, amp, out) {
-  const W = S.wind, px = x - WIND.dx * W * t, pz = z - WIND.dz * W * t;
-  for (let a = 0; a < 3; a++) { let s = 0; const ms = TURB[a]; for (let i = 0; i < ms.length; i++) { const m = ms[i]; s += m.amp * Math.sin(m.kx * px + m.ky * y + m.kz * pz + m.w * t + m.ph); } out[a] = s * amp; }
+  return [lerp(lz, Math.log(0.6), p), clear ? 0 : 11 * sm01(p * 1.6)];
 }
-const WB = { x: 0, y: 0, z: 0, lee: 0, turbA: 0, vf: 1, hag: 0 };
+function roughInit() {
+  const R = ROUGH, n = R.n, res = R.res, N = n * n, sub = MAP.real ? [-0.25, 0.25] : [0];
+  const lz = new Float32Array(N), ob = new Float32Array(N);
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    const cx = -R.half + (i + 0.5) * res, cz = -R.half + (j + 0.5) * res;
+    let s = 0, m = 0, k = 0;
+    for (const a of sub) for (const b of sub) { const c = coverAt(cx + a * res, cz + b * res); s += c[0]; if (c[1] > m) m = c[1]; k++; }
+    lz[j * n + i] = s / k; ob[j * n + i] = m;
+  }
+  const pass = (src, f) => { const o = new Float32Array(N); for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { let a = 0, c = 0; for (let v = Math.max(0, j - 1); v <= Math.min(n - 1, j + 1); v++) for (let u = Math.max(0, i - 1); u <= Math.min(n - 1, i + 1); u++) { const q = src[v * n + u]; if (f === 'max') { if (q > a) a = q; } else { a += q; c++; } } o[j * n + i] = f === 'max' ? a : a / c; } return o; };
+  R.obs = pass(pass(ob, 'max'), 'avg');   // lisières et haies élargies d'une maille puis adoucies
+  R.lz = pass(lz, 'avg');
+}
+const RG = { obs: 0 };
+function rough(x, z) {   // ln z0 (renvoyé) et hauteur d'obstacle (RG.obs), interpolés
+  const R = ROUGH, n = R.n, u = (x + R.half) / R.res - 0.5, v = (z + R.half) / R.res - 0.5;
+  if (!R.lz || u < 0 || v < 0 || u >= n - 1 || v >= n - 1) { RG.obs = 0; return LZ_DEF; }
+  const i = u | 0, j = v | 0, fu = u - i, fv = v - j, k = j * n + i;
+  const o = R.obs, l = R.lz;
+  RG.obs = o[k] + (o[k + 1] - o[k]) * fu + (o[k + n] - o[k]) * fv + (o[k] - o[k + 1] - o[k + n] + o[k + n + 1]) * fu * fv;
+  return l[k] + (l[k + 1] - l[k]) * fu + (l[k + n] - l[k]) * fv + (l[k] - l[k + 1] - l[k + n] + l[k + n + 1]) * fu * fv;
+}
+
+// ---- spectres : rafales et direction (grands tourbillons, 90 m à 2,5 km), turbulence fine (3 à 180 m) ----
+function modes(r, n, l0, l1, aniso) {
+  const ms = []; let norm = 0;
+  for (let i = 0; i < n; i++) {
+    const lam = l0 * Math.pow(l1 / l0, (i + r()) / n), th = r() * Math.PI * 2, ph2 = (r() - 0.5) * 0.8, k = 2 * Math.PI / lam;
+    const amp = Math.pow(lam, 1 / 3); norm += amp * amp / 2;   // spectre de Kolmogorov : amplitude ∝ taille^(1/3)
+    // aniso : tourbillons étirés dans le sens du vent (repère du vent : a = le long, c = en travers)
+    ms.push({ ka: k * Math.cos(th) * Math.cos(ph2), ky: k * Math.sin(ph2), kc: k * Math.sin(th) * Math.cos(ph2) * aniso, lam, w: (0.4 + r() * 0.6) * 2 * Math.PI / (lam / 1.5 + 30), ph: r() * Math.PI * 2, amp });
+  }
+  const s = 1 / Math.sqrt(norm); ms.forEach(m => m.amp *= s);
+  return ms;
+}
+const GUST = (() => { const r = rng(11); return { u: modes(r, 7, 90, 1400, 1.8), a: modes(r, 5, 250, 2500, 1.5) }; })();
+const TURB = (() => { const r = rng(7); return [modes(r, 10, 3, 180, 1.3), modes(r, 10, 3, 180, 1.3), modes(r, 10, 3, 180, 1.3)]; })();
+function field(ms, pa, py, pc, t) { let s = 0; for (let i = 0; i < ms.length; i++) { const m = ms[i]; s += m.amp * Math.sin(m.ka * pa + m.ky * py + m.kc * pc + m.w * t + m.ph); } return s; }
+
+// profil du vent dans la couche limite : logarithmique, rugosité z0, vent « de référence » S.wind vers 20 m sur l'herbe
+function windProfile(zd, z0) {
+  if (zd > 100) return Math.min(1.35, 1.2 * (1 + 0.07 * Math.log(zd / 100)));
+  return 1.2 * Math.log(1 + zd / z0) / Math.log(1 + 100 / z0);
+}
+const RIDGE_L = [15, 45, 135, 400, 1000];   // échelles du relief (m) : chacune porte l'air jusqu'à ≈ L/1,3 au-dessus du sol
+const LEE_D = [6, 14, 25, 40, 60, 90, 130, 190, 280, 400];   // distances à l'amont pour l'abri (m)
+const _rm = new Float64Array(RIDGE_L.length), _rs = new Float64Array(RIDGE_L.length);
+const TB = [0, 0, 0];
+// relief : écoulement potentiel par échelles. Chaque échelle de pente soulève l'air (décroît avec la hauteur, d'autant
+// moins vite que le relief est grand) ; les bosses accélèrent l'air (survitesse sur la crête), les creux le ralentissent.
+const RIDGE = { lift: 0, sup: 0 };
+const surfH = (x, z) => Math.max(baseHeight(x, z), WATER);   // l'air glisse sur l'eau, pas sur le fond des lacs et de la mer
+function ridgeAt(x, z, g0, hag, dx, dz) {
+  for (let k = 0; k < RIDGE_L.length; k++) {
+    const L = RIDGE_L[k], hu = surfH(x - dx * L, z - dz * L), hd = surfH(x + dx * L, z + dz * L);
+    const hl = surfH(x - dz * L, z + dx * L), hr = surfH(x + dz * L, z - dx * L);
+    _rs[k] = (hd - hu) / (2 * L); _rm[k] = 0.25 * (hu + hd + hl + hr);
+  }
+  let lift = 0, sup = 0;
+  for (let k = 0; k < RIDGE_L.length; k++) {
+    const L = RIDGE_L[k], dec = Math.exp(-1.3 * hag / L);
+    lift += (_rs[k] - (k + 1 < RIDGE_L.length ? _rs[k + 1] : 0)) * dec;
+    sup += 2.6 * ((k ? _rm[k - 1] : g0) - _rm[k]) / L * dec;
+  }
+  RIDGE.lift = clamp(lift * 1.2, -0.9, 1.2);   // ×1,2 : près d'une pente raide, l'air est comprimé contre la face (plus que l'écoulement idéal)
+  RIDGE.sup = sup > 0 ? Math.min(0.9, sup) : Math.max(-0.35, sup * 0.6);   // l'air ralentit moins au pied de la pente qu'il n'accélère sur la crête
+  return RIDGE;
+}
+function windCalib() { const g = surfH(PILOT.x, PILOT.z); WCAL.k = 1 / clamp(1 + ridgeAt(PILOT.x, PILOT.z, g, 20, WIND.dx, WIND.dz).sup, 0.75, 1.8); WCAL.ready = true; }
+const WB = { x: 0, y: 0, z: 0, lee: 0, hag: 0, zd: 0, z0: 0.03, prof: 1, dx: 0, dz: -1, gust: 1, turbA: 0, sig: [0, 0, 0], speedup: 0, lift: 0 };
 function windBase(x, y, z) {
-  const W = S.wind;
-  const gh = baseHeight(x, z);
-  const hag = Math.max(0.3, y - gh);
-  const prof = Math.min(1.2, Math.log(1 + hag / 0.05) / Math.log(1 + 20 / 0.05));
-  const e = 8 + hag * 0.6;
-  const gx = (baseHeight(x + e, z) - baseHeight(x - e, z)) / (2 * e);
-  const gz = (baseHeight(x, z + e) - baseHeight(x, z - e)) / (2 * e);
-  const slope = WIND.dx * gx + WIND.dz * gz;
-  const decay = Math.exp(-hag / 90);
-  const u1 = baseHeight(x - WIND.dx * 35, z - WIND.dz * 35), u2 = baseHeight(x - WIND.dx * 90, z - WIND.dz * 90);
-  const lee = clamp(Math.max(u1 - y, (u2 - y) * 0.6) / 18, 0, 1);
-  const hf = (1 + 0.45 * clamp(slope, 0, 1) * decay) * (1 - 0.6 * lee);
-  WB.x = WIND.dx * W * prof * hf;
-  WB.z = WIND.dz * W * prof * hf;
-  WB.y = W * prof * slope * decay * (1 - 0.5 * lee) - lee * W * 0.15;
-  WB.lee = lee; WB.hag = hag;
-  WB.turbA = (S.turb / 100) * (0.25 + 0.17 * W) * (1 + 1.8 * lee) * MAP.turb;
-  WB.vf = Math.min(1, hag / 12);
+  const W = S.wind * WCAL.k, g0 = surfH(x, z), hag = Math.max(0.3, y - g0), ax = WIND.dx, az = WIND.dz;
+  // rugosité vue par le vent : près du sol, l'amont proche compte ; pour les rafales, l'amont lointain
+  const lz0 = rough(x, z), obs0 = RG.obs;
+  const lz1 = rough(x - ax * 35, z - az * 35), lz2 = rough(x - ax * 100, z - az * 100), lz3 = rough(x - ax * 260, z - az * 260), lz4 = rough(x - ax * 600, z - az * 600);
+  const z0 = Math.exp(0.4 * lz0 + 0.3 * lz1 + 0.2 * lz2 + 0.1 * lz3), lzg = 0.25 * (lz1 + lz2 + lz3 + lz4);
+  const land = clamp((lzg + 8) / 4.5, 0, 1);   // 0 au-dessus de l'eau : pas de turbulence thermique
+  const tf = Math.pow(S.turb / 35, 0.85) * MAP.turb * (0.8 + 0.35 * TH.sun * land);
+  const Iu = 1.15 / (Math.log(100) - lzg);   // intensité de turbulence σu/U ≈ 2,4 u*/U (≈ 9 % sur l'eau, 14 % sur l'herbe, 25 % sur les bois)
+  // rafales et sautes de direction : grands tourbillons emportés par le vent, rafales un peu plus fortes que les accalmies
+  const px = x - AIR.ox, pz = z - AIR.oz, pa = px * ax + pz * az, pc = pz * ax - px * az;
+  const nu = field(GUST.u, pa, 0, pc, AIR.t), na = field(GUST.a, pa, 0, pc, AIR.t);
+  const sg = Math.min(0.3, 0.75 * Iu * tf), G = clamp(Math.exp(sg * nu - sg * sg / 2), 0.35, 2);
+  const sth = Math.min(0.6, (0.09 + 0.35 * Math.exp(-W / 2.5)) * tf), th = sth * (na + 0.4 * nu);
+  const ct = Math.cos(th), st = Math.sin(th), dx = ax * ct - az * st, dz = az * ct + ax * st;
+  // couche limite : l'air ralentit près du sol, beaucoup plus au-dessus des bois (hauteur de déplacement ≈ 0,7 × arbres)
+  const zd = Math.max(0.3, hag - 0.7 * obs0), prof = windProfile(zd, z0);
+  ridgeAt(x, z, g0, hag, dx, dz);
+  const lift = RIDGE.lift, sup = RIDGE.sup;
+  // abri : sous la ligne qui descend (≈ 8,5°) depuis le relief, les arbres ou les bâtiments situés à l'amont, l'écoulement décolle
+  let lee = 0;
+  for (let i = 0; i < LEE_D.length; i++) {
+    const d = LEE_D[i], ux = x - dx * d, uz = z - dz * d;
+    rough(ux, uz);
+    const dep = surfH(ux, uz) + RG.obs - 0.15 * d - y;
+    if (dep > 0) { const v = dep / (4 + 0.25 * d); if (v > lee) lee = v; }
+  }
+  lee = Math.min(1, lee);
+  // dans le sillage : vent faible, retourné tout près du sol (rotor), air qui descend, très turbulent
+  const hf = (1 + sup) * (1 - lee * (0.85 + 0.35 * Math.exp(-zd / 6)));
+  const U = W * G * prof * hf;
+  WB.x = dx * U; WB.z = dz * U;
+  WB.y = W * G * Math.min(prof, 1.15) * (1 + 0.5 * Math.max(0, sup)) * lift * (1 - 0.6 * lee) - 0.2 * W * G * lee * sm01(zd / 15);
+  WB.lee = lee; WB.hag = hag; WB.zd = zd; WB.z0 = z0; WB.prof = prof; WB.dx = dx; WB.dz = dz; WB.gust = G; WB.speedup = sup; WB.lift = lift;
+  // turbulence fine : σu ≈ 2,4 u* (constante avec la hauteur), anisotrope (σv ≈ 0,8 σu, σw ≈ 0,55 σu près du sol)
+  const su = ((0.6 * 1.15 * W * G / Math.log(1 + 100 / z0)) * (1 + 0.3 * Math.max(0, sup)) + 0.15 * TH.sun * land) * tf * (1 + 2.2 * lee);
+  WB.sig[0] = su; WB.sig[1] = 0.8 * su; WB.sig[2] = su * lerp(0.55, 0.8, sm01(zd / 150));
+  WB.turbA = su;
   return WB;
+}
+// turbulence au point (x, y, z), hag = hauteur au-dessus du sol : les grands tourbillons verticaux sont écrasés près du sol
+function turbAt(x, y, z, hag, out) {
+  const px = x - AIR.ox, pz = z - AIR.oz, dx = WB.dx, dz = WB.dz, pa = px * dx + pz * dz, pc = pz * dx - px * dz, t = AIR.t, c = 4 * hag + 3;
+  const u = field(TURB[0], pa, y, pc, t) * WB.sig[0], v = field(TURB[1], pa, y, pc, t) * WB.sig[1];
+  let w = 0; const ms = TURB[2];
+  for (let i = 0; i < ms.length; i++) { const m = ms[i]; w += m.amp * c / (c + m.lam) * Math.sin(m.ka * pa + m.ky * y + m.kc * pc + m.w * t + m.ph); }
+  out[0] = u * dx - v * dz; out[1] = w * WB.sig[2]; out[2] = u * dz + v * dx;
 }
 
 // =====================================================================
@@ -623,7 +730,9 @@ function thermalCenter(th, hag, out) {
   return out;
 }
 const _tc = { x: 0, z: 0, R: 0 };
+const TIN = { x: 0, z: 0 };   // vent horizontal créé par les thermiques au dernier point demandé
 function thermalLift(x, y, z) {
+  TIN.x = 0; TIN.z = 0;
   if (!S.thermals) return 0;
   let v = 0;
   const str = S.thermalStr * TH.sun;
@@ -637,6 +746,11 @@ function thermalLift(x, y, z) {
     const prof = (Math.exp(-r2) - 0.2 * Math.exp(-r2 * 0.25)) / 0.8;
     const hf = sm01(hag / 25) * (1 - sm01((hag - th.top) / 100));
     v += th.w * str * env * hf * prof;
+    if (hag < 160) {   // près du sol, l'air converge vers la bulle qui le nourrit (la manche à air tourne quand elle passe)
+      const r = Math.sqrt(r2), d = Math.sqrt(dx * dx + dz * dz) + 0.01;
+      const u = 0.4 * th.w * str * env * (1 - sm01(hag / 160)) * (r < 1 ? r : 1 / r) * Math.exp(-r2 / 12);
+      TIN.x -= dx / d * u; TIN.z -= dz / d * u;
+    }
   }
   return v;
 }
@@ -1338,16 +1452,18 @@ class Glider {
     const q = this.q, qi = _qi.copy(q).invert(), pos = this.pos;
     windBase(pos.x, pos.y, pos.z);
     this.hagC = WB.hag; this.lee = WB.lee;
-    const ta = WB.turbA, vf = WB.vf;
+    const low = WB.zd < 40;   // près du sol, chaque panneau a son vent (le saumon bas est dans l'air plus lent)
     for (let i = 0; i < this.panels.length; i++) {
       const p = this.panels[i];
       _v1.copy(p.pos).applyQuaternion(q).add(pos);
-      turbAt(_v1.x, _v1.y, _v1.z, t, ta, TB);
+      const dy = _v1.y - pos.y, gr = low ? windProfile(Math.max(0.3, WB.zd + dy), WB.z0) / WB.prof : 1;
+      turbAt(_v1.x, _v1.y, _v1.z, Math.max(0.3, WB.hag + dy), TB);
       const up = thermalLift(_v1.x, _v1.y, _v1.z);
-      p.wb.set(WB.x + TB[0], WB.y + TB[1] * vf + up, WB.z + TB[2]).applyQuaternion(qi);
+      p.wb.set(WB.x * gr + TB[0] + TIN.x, WB.y + TB[1] + up, WB.z * gr + TB[2] + TIN.z).applyQuaternion(qi);
     }
-    turbAt(pos.x, pos.y, pos.z, t, ta, TB);
-    this.windW.set(WB.x + TB[0], WB.y + TB[1] * vf + thermalLift(pos.x, pos.y, pos.z), WB.z + TB[2]);
+    turbAt(pos.x, pos.y, pos.z, WB.hag, TB);
+    const upC = thermalLift(pos.x, pos.y, pos.z);
+    this.windW.set(WB.x + TB[0] + TIN.x, WB.y + TB[1] + upC, WB.z + TB[2] + TIN.z);
     this.wbC.copy(this.windW).applyQuaternion(qi);
     const vb = _v2.copy(this.vel).applyQuaternion(qi);
     this.aero(vb, this.w, _F, _M);
@@ -1449,79 +1565,19 @@ let vpW = innerWidth, vpH = innerHeight;
 function checkResize() {
   if (innerWidth === vpW && innerHeight === vpH) return;
   vpW = innerWidth; vpH = innerHeight;
-  camera.aspect = vpW / vpH; camera.updateProjectionMatrix(); renderer.setSize(vpW, vpH); if (csm) csm.updateFrustums();
+  camera.aspect = vpW / vpH; camera.updateProjectionMatrix(); renderer.setSize(vpW, vpH);
 }
 
 const sky = new Sky(); sky.scale.setScalar(14000); sky.renderOrder = -1; scene.add(sky);
 const envScene = new THREE.Scene(); const envSky = new Sky(); envSky.scale.setScalar(500); envScene.add(envSky);
-for (const s of [sky, envSky]) {   // ciel un peu moins lumineux : bleu plus franc, ombres plus marquées
-  s.material.uniforms.skyGain = { value: s === sky ? 0.8 : 0.7 };
-  s.material.fragmentShader = s.material.fragmentShader.replace('void main() {', 'uniform float skyGain; void main() {').replace('gl_FragColor = vec4( retColor, 1.0 );', 'gl_FragColor = vec4( retColor * skyGain, 1.0 );');
-}
 const pmrem = new THREE.PMREMGenerator(renderer);
 let envRT = null;
 const sun = new THREE.DirectionalLight(0xffffff, 3); sun.castShadow = true;
 sun.shadow.mapSize.set(HQ ? 2048 : 1024, HQ ? 2048 : 1024); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.02;
 scene.add(sun); scene.add(sun.target);
 const hemi = new THREE.HemisphereLight(0xcfe6ff, 0x4a5a30, 0.35); scene.add(hemi);
-scene.fog = new THREE.Fog(0xb8cde0, 2600, 17000);
+scene.fog = new THREE.Fog(0xb8cde0, 1800, 9500);
 const SUN_DIR = new V3();
-// ---- valeurs partagées par les shaders : temps, vent, nuages, soleil ----
-const SH = {
-  uTime: { value: 0 }, uWind: { value: 8 }, uWindDir: { value: new THREE.Vector2(0, -1) },
-  uNoise: { value: null }, uCloudOff: { value: new THREE.Vector2() }, uCloudCover: { value: 0.54 }, uCloudBase: { value: 1500 }, uSunDir: { value: SUN_DIR },
-  uGrassC: { value: new V3() }, uGrassR: { value: 70 }
-};
-// cumulus : densité d'après trois échelles de bruit ; leur ombre est projetée au sol le long du rayon du soleil
-const CLOUD_GLSL = `
-uniform sampler2D uNoise; uniform vec2 uCloudOff; uniform float uCloudCover; uniform float uCloudBase; uniform vec3 uSunDir;
-float cloudDens(vec2 p) {
-  p += uCloudOff;
-  float n = texture2D(uNoise, p / 12000.0).r * 0.60 + texture2D(uNoise, p / 3500.0 + 0.31).g * 0.28 + texture2D(uNoise, p / 950.0 + 0.67).b * 0.12;
-  return smoothstep(uCloudCover, uCloudCover + 0.13, n);
-}
-float cloudShadow(vec3 wp) {
-  float t = max(0.0, (uCloudBase - wp.y) / max(uSunDir.y, 0.08));
-  return 1.0 - 0.6 * smoothstep(0.05, 0.7, cloudDens(wp.xz + uSunDir.xz * t));
-}`;
-function makeNoiseTex() {   // bruit fractal raccordable, quatre canaux indépendants (nuages, variations du sol)
-  const N = 256, d = new Uint8Array(N * N * 4), r = rng(77), f = new Float32Array(N * N);
-  for (let c = 0; c < 4; c++) {
-    f.fill(0); let amp = 1;
-    for (const P of [4, 8, 16, 32, 64]) {
-      const g = new Float32Array(P * P); for (let i = 0; i < g.length; i++) g[i] = r();
-      for (let y = 0; y < N; y++) {
-        const fy = y / N * P, iy = Math.floor(fy), ty = fy - iy, sy = ty * ty * (3 - 2 * ty), y0 = iy % P * P, y1 = (iy + 1) % P * P;
-        for (let x = 0; x < N; x++) {
-          const fx = x / N * P, ix = Math.floor(fx), tx = fx - ix, sx = tx * tx * (3 - 2 * tx), x0 = ix % P, x1 = (ix + 1) % P;
-          f[y * N + x] += amp * lerp(lerp(g[y0 + x0], g[y0 + x1], sx), lerp(g[y1 + x0], g[y1 + x1], sx), sy);
-        }
-      }
-      amp *= 0.5;
-    }
-    let mn = 1e9, mx = -1e9; for (const v of f) { mn = Math.min(mn, v); mx = Math.max(mx, v); }
-    for (let i = 0; i < N * N; i++) d[i * 4 + c] = (f[i] - mn) / (mx - mn) * 255;
-  }
-  const t = new THREE.DataTexture(d, N, N, THREE.RGBAFormat); t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.needsUpdate = true; return t;
-}
-SH.uNoise.value = makeNoiseTex();
-// ---- ombres en cascade (qualité haute) : arbres, bâtiments, relief et planeur jusqu'à 1,5 km ----
-const csm = HQ ? new CSM({
-  maxFar: 1500, cascades: 4, mode: 'custom', customSplitsCallback: (n, near, far, br) => br.push(40 / far, 170 / far, 560 / far, 1),
-  parent: scene, shadowMapSize: 2048, lightDirection: new V3(0, -1, 0), lightIntensity: 3, camera, lightNear: 1, lightFar: 5000, lightMargin: 600
-}) : null;
-if (csm) { csm.fade = true; csm.updateFrustums(); for (const l of csm.lights) { l.shadow.bias = -0.0002; l.shadow.normalBias = 0.08; } scene.remove(sun); }
-function csmMat(m) {   // chaque matériau éclairé choisit sa cascade (sinon il recevrait la lumière de toutes les cascades)
-  if (!csm || !m || m.userData.csm || !(m.isMeshStandardMaterial || m.isMeshLambertMaterial || m.isMeshPhongMaterial)) return;
-  const mine = m.onBeforeCompile, key = m.customProgramCacheKey();
-  csm.setupMaterial(m);
-  const theirs = m.onBeforeCompile;
-  m.onBeforeCompile = (sh, r) => { theirs(sh, r); mine.call(m, sh, r); };
-  m.customProgramCacheKey = () => key + '|csm';
-  m.userData.csm = true; m.needsUpdate = true;
-}
-function csmScene(root) { if (csm) root.traverse(o => { if (o.material) [].concat(o.material).forEach(csmMat); }); }
 function setSun() {
   const hour = S.hour, ph = Math.PI * (hour - 6) / 14;
   const el = Math.max(2, (MAP.elMax || 62) * Math.sin(ph)) * DEG;
@@ -1531,320 +1587,51 @@ function setSun() {
   } else SUN_DIR.set(Math.cos(ph) * Math.cos(el), Math.sin(el), -Math.sin(ph) * Math.cos(el)).normalize();
   for (const s of [sky, envSky]) {
     const u = s.material.uniforms;
-    u.turbidity.value = 2.6; u.rayleigh.value = 1.0 + (1 - Math.sin(el)) * 1.2; u.mieCoefficient.value = 0.003; u.mieDirectionalG.value = 0.82;
+    u.turbidity.value = 5; u.rayleigh.value = 1.4 + (1 - Math.sin(el)) * 1.2; u.mieCoefficient.value = 0.004; u.mieDirectionalG.value = 0.86;
     u.sunPosition.value.copy(SUN_DIR);
   }
   const warm = 1 - sm01((el / DEG - 5) / 25);
   sun.color.setRGB(1, 1 - 0.25 * warm, 1 - 0.5 * warm);
   sun.intensity = 3.2 * (0.35 + 0.65 * sm01(el / DEG / 20));
   scene.fog.color.setRGB(lerp(0.70, 0.86, warm), lerp(0.79, 0.74, warm), lerp(0.87, 0.66, warm), THREE.SRGBColorSpace);
-  if (csm) { csm.lightDirection.copy(SUN_DIR).negate(); for (const l of csm.lights) { l.color.copy(sun.color); l.intensity = sun.intensity; } }
   if (envRT) envRT.dispose();
   envRT = pmrem.fromScene(envScene, 0, 0.1, 1000);
   scene.environment = envRT.texture;
 }
 
-// --------- Sol : photos CC0 (Poly Haven) mélangées par sommet. La couleur vient de l'occupation du sol, la photo apporte le détail ---------
-// couches : 0 herbe, 1 sous-bois, 2 rocher, 3 sable, 4 neige, 5 labour, 6 terre, 7 bitume
-const GL_NAMES = ['herbe', 'sousbois', 'rocher', 'sable', 'neige', 'labour', 'terre', 'bitume'];
-const GROUND = {
-  dif: null, nor: null, avg: GL_NAMES.map(() => new V3(0.2, 0.2, 0.2)),
-  scale: [2.6, 3.2, 7.0, 3.6, 5.0, 4.0, 3.2, 3.6],     // mètres par répétition
-  chroma: [0.3, 0.55, 0.45, 0.5, 0.3, 0.55, 0.6, 0.35], // part de la couleur propre de la photo
-  bump: [0.9, 1.0, 1.3, 0.8, 0.6, 1.1, 1.0, 0.7]        // force du relief de la photo
-};
-const TW = new Float32Array(8);   // poids des couches pour le point en cours (rempli par terrainColor)
-const twOne = i => { TW.fill(0); TW[i] = 1; };
-const twMix = (i, k) => { if (!(k > 0)) return; k = Math.min(1, k); for (let j = 0; j < 8; j++) TW[j] *= 1 - k; TW[i] += k; };
-async function loadGroundTextures() {
-  const n = GL_NAMES.length, SD = HQ ? 1024 : 512, SN = HQ ? 512 : 256;
-  let dif, nor, sd = SD, sn = SN;
-  try {
-    const lin = new Float32Array(256); for (let i = 0; i < 256; i++) { const c = i / 255; lin[i] = c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; }
-    const cv = document.createElement('canvas'), cx = cv.getContext('2d', { willReadFrequently: true });
-    const px = (im, S) => { cv.width = cv.height = S; cx.drawImage(im, 0, 0, S, S); return cx.getImageData(0, 0, S, S).data; };
-    const img = src => new Promise((ok, ko) => { const im = new Image(); im.onload = () => ok(im); im.onerror = () => ko(new Error(src)); im.src = src; });
-    const ims = await Promise.all(GL_NAMES.map(k => Promise.all([img(`textures/${k}.jpg`), img(`textures/${k}_n.jpg`)])));
-    dif = new Uint8Array(SD * SD * 4 * n); nor = new Uint8Array(SN * SN * 4 * n);
-    ims.forEach(([d, nm], i) => {
-      dif.set(px(d, SD), i * SD * SD * 4); nor.set(px(nm, SN), i * SN * SN * 4);
-      const p = px(d, 32); let r = 0, g = 0, b = 0;
-      for (let k = 0; k < p.length; k += 4) { r += lin[p[k]]; g += lin[p[k + 1]]; b += lin[p[k + 2]]; }
-      GROUND.avg[i].set(r, g, b).multiplyScalar(4 / p.length);
-    });
-  } catch (e) {   // photos absentes : sol uni comme avant
-    console.warn('Textures du sol indisponibles', e); sd = sn = 4;
-    dif = new Uint8Array(16 * 4 * n).fill(128); nor = new Uint8Array(16 * 4 * n);
-    for (let i = 0; i < nor.length; i += 4) { nor[i] = nor[i + 1] = 128; nor[i + 2] = nor[i + 3] = 255; }
-    GROUND.avg.forEach(a => a.setScalar(((128 / 255 + 0.055) / 1.055) ** 2.4));
-  }
-  const arr = (data, S, srgb) => {
-    const t = new THREE.DataArrayTexture(data, S, S, n); t.wrapS = t.wrapT = THREE.RepeatWrapping;
-    t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true;
-    t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy()); if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true; return t;
-  };
-  GROUND.dif = arr(dif, sd, true); GROUND.nor = arr(nor, sn, false);
-}
-const CLOUD_LIGHT = '#include <lights_fragment_end>\n{ float cs = cloudShadow(vWP); reflectedLight.directDiffuse *= cs; reflectedLight.directSpecular *= cs; }';
-const cloudUniforms = () => ({ uNoise: SH.uNoise, uCloudOff: SH.uCloudOff, uCloudCover: SH.uCloudCover, uCloudBase: SH.uCloudBase, uSunDir: SH.uSunDir });
-function groundMaterial() {
-  const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0, envMapIntensity: 0.7 });
-  m.onBeforeCompile = sh => {
-    Object.assign(sh.uniforms, cloudUniforms(), {
-      tDif: { value: GROUND.dif }, tNor: { value: GROUND.nor }, tAvg: { value: GROUND.avg }, tScale: { value: GROUND.scale }, tChroma: { value: GROUND.chroma }, tBump: { value: GROUND.bump }
-    });
-    sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec4 tw0; attribute vec4 tw1; varying vec4 vTw0; varying vec4 vTw1; varying vec3 vWP;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvTw0 = tw0; vTw1 = tw1; vWP = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-precision highp sampler2DArray;
-uniform sampler2DArray tDif; uniform sampler2DArray tNor; uniform vec3 tAvg[8]; uniform float tScale[8]; uniform float tChroma[8]; uniform float tBump[8];
-varying vec4 vTw0; varying vec4 vTw1; varying vec3 vWP;
-${CLOUD_GLSL}
-vec3 gDet = vec3(1.0); vec3 gNrm = vec3(0.0, 0.0, 1.0);
-void groundLayers() {
-  float w[8]; w[0] = vTw0.x; w[1] = vTw0.y; w[2] = vTw0.z; w[3] = vTw0.w; w[4] = vTw1.x; w[5] = vTw1.y; w[6] = vTw1.z; w[7] = vTw1.w;
-  // deux lectures (échelle et orientation différentes) mélangées par un bruit lent : pas de motif répété visible
-  vec2 p1 = vWP.xz, p2 = mat2(0.8, -0.6, 0.6, 0.8) * vWP.xz * 0.43 + 0.37;
-  vec2 d1x = dFdx(p1), d1y = dFdy(p1), d2x = dFdx(p2), d2y = dFdy(p2);
-  float k = smoothstep(0.3, 0.7, texture2D(uNoise, vWP.xz / 260.0).a);
-  float fade = 1.0 - 0.7 * smoothstep(300.0, 3000.0, length(vWP - cameraPosition));
-  vec3 det = vec3(0.0), nr = vec3(0.0); float ws = 0.0;
-  for (int i = 0; i < 8; i++) {
-    if (w[i] < 0.015) continue;
-    float s = 1.0 / tScale[i], li = float(i);
-    vec3 c = mix(textureGrad(tDif, vec3(p1 * s, li), d1x * s, d1y * s).rgb, textureGrad(tDif, vec3(p2 * s, li), d2x * s, d2y * s).rgb, k);
-    vec3 a = tAvg[i];
-    float l = dot(c, vec3(0.2126, 0.7152, 0.0722)) / max(dot(a, vec3(0.2126, 0.7152, 0.0722)), 1e-4);
-    det += mix(vec3(l), c / max(a, vec3(1e-4)), tChroma[i]) * w[i];
-    vec3 na = textureGrad(tNor, vec3(p1 * s, li), d1x * s, d1y * s).xyz * 2.0 - 1.0;
-    vec3 nb = textureGrad(tNor, vec3(p2 * s, li), d2x * s, d2y * s).xyz * 2.0 - 1.0;
-    nb.xy = mat2(0.8, 0.6, -0.6, 0.8) * nb.xy;
-    vec3 nn = mix(na, nb, k); nn.xy *= tBump[i];
-    nr += nn * w[i]; ws += w[i];
-  }
-  if (ws > 0.0) { gDet = mix(vec3(1.0), clamp(det / ws, 0.0, 3.0), fade); gNrm = nr / ws; gNrm.xy *= fade; }
-}`)
-      .replace('#include <color_fragment>', '#include <color_fragment>\ngroundLayers();\ndiffuseColor.rgb *= gDet;')
-      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-{ vec3 T = mat3(viewMatrix) * vec3(1.0, 0.0, 0.0), B = mat3(viewMatrix) * vec3(0.0, 0.0, 1.0);
-  T = normalize(T - normal * dot(normal, T)); B = normalize(B - normal * dot(normal, B));
-  normal = normalize(T * gNrm.x - B * gNrm.y + normal * max(gNrm.z, 0.3)); }`)
-      .replace('#include <lights_fragment_end>', CLOUD_LIGHT);
-  };
-  m.customProgramCacheKey = () => 'ground';
-  return m;
-}
-// --------- Plantes : feuillage des arbres (plans découpés) et touffes d'herbe, balancés par le vent ---------
-const NORMAL_NO_FLIP = THREE.ShaderChunk.normal_fragment_begin.replace(/normal \*= faceDirection;/g, '');   // éclairage doux des deux côtés
-function plantMaterial(kind, tex) {
-  const leaf = kind === 'leaf';
-  const m = new THREE.MeshStandardMaterial(leaf ? { map: tex, alphaTest: 0.42, alphaToCoverage: true, side: THREE.DoubleSide, vertexColors: true, roughness: 0.85, envMapIntensity: 0.75 }
-    : { vertexColors: true, side: THREE.DoubleSide, roughness: 0.92, envMapIntensity: 0.7 });
-  m.onBeforeCompile = sh => {
-    Object.assign(sh.uniforms, cloudUniforms(), { uTime: SH.uTime, uWind: SH.uWind, uWindDir: SH.uWindDir, uGrassC: SH.uGrassC, uGrassR: SH.uGrassR,
-      uTexSize: { value: tex ? new THREE.Vector2(tex.image.width, tex.image.height) : new THREE.Vector2(1, 1) } });
-    sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nuniform float uTime; uniform float uWind; uniform vec2 uWindDir; uniform vec3 uGrassC; uniform float uGrassR; varying vec3 vWP;')
-      .replace('#include <project_vertex>', `
-vec3 io = vec3(0.0);
-#ifdef USE_INSTANCING
-io = (instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
-#endif
-${leaf ? `float hh = max(transformed.y, 0.0), ph = io.x * 0.11 + io.z * 0.07;
-float gg = sin(uTime * 1.3 + ph) * 0.6 + sin(uTime * 2.7 + ph * 1.7 + transformed.x) * 0.4;
-vec2 sway = (uWindDir * 0.6 + vec2(gg * 0.5)) * (0.02 + uWind * 0.004) * hh * hh * 0.012;`
-    : `float hh = transformed.y, ph = io.x * 0.9 + io.z * 0.7;
-float gg = sin(uTime * (2.0 + uWind * 0.12) + ph) * 0.5 + 0.5;
-vec2 sway = uWindDir * (0.15 + uWind * 0.035) * (0.4 + 0.6 * gg) * hh * hh * 1.2;
-transformed *= 1.0 - smoothstep(uGrassR * 0.7, uGrassR, distance(io.xz, uGrassC.xz));`}
-vec4 mvPosition = vec4(transformed, 1.0);
-#ifdef USE_INSTANCING
-mvPosition = instanceMatrix * mvPosition;
-#endif
-mvPosition.xz += sway;
-vWP = (modelMatrix * mvPosition).xyz;
-mvPosition = modelViewMatrix * mvPosition;
-gl_Position = projectionMatrix * mvPosition;`);
-    sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vWP; uniform vec2 uTexSize;\n${CLOUD_GLSL}`)
-      .replace('#include <normal_fragment_begin>', NORMAL_NO_FLIP)
-      .replace('#include <lights_fragment_end>', CLOUD_LIGHT);
-    // au loin, les mipmaps rendent les feuilles plus transparentes : on compense pour garder des cimes pleines
-    if (leaf) sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
-{ vec2 dx = dFdx(vMapUv * uTexSize), dy = dFdy(vMapUv * uTexSize); float lod = 0.5 * log2(max(max(dot(dx, dx), dot(dy, dy)), 1e-8)); diffuseColor.a *= 1.0 + max(lod, 0.0) * 0.3; }`);
-  };
-  m.customProgramCacheKey = () => 'plant-' + kind;
-  return m;
-}
-function leafTexture(needle) {   // dessinée une fois au démarrage : silhouette de sapin, ou touffe de feuilles
-  const W = 512, H = needle ? 1024 : 512, cv = document.createElement('canvas'); cv.width = W; cv.height = H;
-  const x = cv.getContext('2d', { willReadFrequently: true }), r = rng(needle ? 31 : 32);
-  const dot = (cx, cy, a, b, ang, R, G, B) => { x.fillStyle = `rgb(${R | 0},${G | 0},${B | 0})`; x.beginPath(); x.ellipse(cx, cy, Math.max(a, 0.6), Math.max(b, 0.6), ang, 0, Math.PI * 2); x.fill(); };
-  if (needle) {
-    for (let y = 30; y < H - 20; y += 2) dot(W / 2, y, 3 + y / 220, 2, 0, 66, 46, 32);   // tronc
-    x.fillStyle = 'rgb(20,38,21)';   // cœur plein : la silhouette reste visible de loin
-    for (let y = 40; y < H - 60; y++) { const k = (y - 30) / (H - 90), hw = (W / 2 - 14) * k ** 0.9 * (0.62 + 0.12 * Math.sin(y * 0.11) + 0.06 * Math.sin(y * 0.37)); x.fillRect(W / 2 - hw, y, hw * 2, 1); }
-    for (let y = 40; y < H - 60; y += 22 + r() * 10) {   // étages de branches tombantes couvertes d'aiguilles
-      const k = (y - 30) / (H - 90), reach = (W / 2 - 14) * k ** 0.9 * (0.85 + r() * 0.3);
-      for (const side of [-1, 1]) {
-        const droop = 0.25 + r() * 0.25, len = reach;
-        for (let t = 0; t < len; t += 3) {
-          const bx = W / 2 + side * t, by = y + t * droop + t * t / len * 0.25 * len / 6, v = r(), sh = 0.75 + 0.35 * (1 - t / len);
-          for (let q = 0; q < 3; q++) {
-            const na = Math.PI / 2 + (r() - 0.5) * 1.6, nl = 7 + r() * 7 * (1 - t / len * 0.4);
-            dot(bx + Math.cos(na) * nl * 0.4 * side, by + Math.sin(na) * nl * 0.5, nl / 2, 1.4, na, (24 + v * 20) * sh, (48 + v * 32) * sh, (22 + v * 14) * sh);
-          }
-        }
-      }
-    }
-    for (let q = 0; q < 60; q++) { const y = 6 + r() * 50; dot(W / 2 + (r() - 0.5) * y * 0.5, y, 5, 1.6, Math.PI / 2 + (r() - 0.5), 30, 58, 28); }
-  } else {
-    x.fillStyle = 'rgb(38,60,24)'; x.beginPath();
-    for (let i = 0; i <= 64; i++) { const a = i / 64 * Math.PI * 2, rr = W * (0.34 + 0.05 * Math.sin(a * 5 + 1.3)); x.lineTo(W / 2 + Math.cos(a) * rr, H / 2 + Math.sin(a) * rr); }
-    x.fill();
-    x.strokeStyle = 'rgb(70,52,36)'; x.lineWidth = 3.5;
-    for (let t = 0; t < 14; t++) { const a = r() * Math.PI * 2, len = 120 + r() * 110; x.beginPath(); x.moveTo(W / 2, H / 2); x.lineTo(W / 2 + Math.cos(a) * len, H / 2 + Math.sin(a) * len); x.stroke(); }
-    for (let q = 0; q < 2300; q++) { const rr = r() ** 0.6 * W * 0.47, a = r() * Math.PI * 2, v = r(); dot(W / 2 + Math.cos(a) * rr, H / 2 + Math.sin(a) * rr, 7 + r() * 5, 3.5 + r() * 2.2, r() * Math.PI, 48 + v * 40, 78 + v * 50, 26 + v * 22); }
-  }
-  // les pixels transparents prennent la couleur du feuillage (sinon liseré sombre une fois filtré)
-  const d = x.getImageData(0, 0, W, H).data, bg = needle ? [30, 52, 28] : [52, 80, 32];
-  for (let i = 0; i < d.length; i += 4) if (d[i + 3] === 0) { d[i] = bg[0]; d[i + 1] = bg[1]; d[i + 2] = bg[2]; }
-  const t = new THREE.DataTexture(new Uint8Array(d.buffer), W, H, THREE.RGBAFormat); t.colorSpace = THREE.SRGBColorSpace;
-  t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.anisotropy = 4; t.needsUpdate = true;
-  return t;
-}
-function cardTreeGeo(conifer) {
-  const P = [], N = [], C = [], U = [], I = [], r = rng(conifer ? 7 : 8), v = new V3(), nn = new V3();
-  const quad = (c, ax, ay, ctr, up) => {   // normales sphériques depuis le centre de la cime : volume éclairé en douceur
-    const s = P.length / 3;
-    for (const [sx, sy, u, w] of [[-1, -1, 0, 1], [1, -1, 1, 1], [1, 1, 1, 0], [-1, 1, 0, 0]]) {
-      v.copy(c).addScaledVector(ax, sx).addScaledVector(ay, sy); P.push(v.x, v.y, v.z);
-      nn.copy(v).sub(ctr).normalize(); nn.y += up; nn.normalize(); N.push(nn.x, nn.y, nn.z);
-      const ao = 0.55 + 0.45 * clamp((v.y - ctr.y + 3) / 6, 0, 1); C.push(ao, ao, ao); U.push(u, w);
-    }
-    I.push(s, s + 1, s + 2, s, s + 2, s + 3);
-  };
-  if (conifer) {   // quatre silhouettes verticales croisées
-    const ctr = new V3(0, 5.2, 0);
-    for (let j = 0; j < 4; j++) { const a = j * Math.PI / 4; quad(new V3(0, 5.6, 0), new V3(Math.cos(a) * 2.7, 0, Math.sin(a) * 2.7), new V3(0, 5.4, 0), ctr, 0.25); }
-  } else {   // vingt touffes de feuilles orientées au hasard dans la cime
-    const ctr = new V3(0, 6, 0), e = new THREE.Euler(0, 0, 0, 'YXZ'), q = new THREE.Quaternion();
-    for (let i = 0; i < 20; i++) {
-      const d = new V3(r() * 2 - 1, r() * 2 - 1, r() * 2 - 1); if (d.length() > 1) d.normalize();
-      const c = ctr.clone().add(new V3(d.x * 2.3, d.y * 1.8, d.z * 2.3)), sz = 1.5 + r() * 0.8;
-      e.set((r() - 0.5) * 1.6, r() * Math.PI * 2, 0); q.setFromEuler(e);
-      quad(c, new V3(sz, 0, 0).applyQuaternion(q), new V3(0, sz, 0).applyQuaternion(q), ctr, 0.35);
-    }
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3));
-  g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); g.setIndex(I);
-  return g;
-}
-function addTrees(trees) {
-  const mats = [plantMaterial('leaf', leafTexture(true)), plantMaterial('leaf', leafTexture(false))], geos = [cardTreeGeo(true), cardTreeGeo(false)];
-  const tg = [new THREE.CylinderGeometry(0.11, 0.2, 4.2, 6, 1, true), new THREE.CylinderGeometry(0.17, 0.28, 4.6, 6, 1, true)]; tg[0].translate(0, 2.1, 0); tg[1].translate(0, 2.3, 0);
-  const tmat = new THREE.MeshStandardMaterial({ color: 0x4a3828, roughness: 1 });
-  // rangés par carrés de 250 m : seuls les carrés visibles (ou utiles aux ombres) sont dessinés
-  const G = 8, cells = new Map(), M4 = new THREE.Matrix4(), Q = new THREE.Quaternion(), P = new V3(), SC = new V3(), C = new THREE.Color(), UP = new V3(0, 1, 0);
-  for (const t of trees) {
-    const k = t.t * 100 + clamp(Math.floor((t.x + 1000) / 2000 * G), 0, G - 1) * G + clamp(Math.floor((t.z + 900) / 2000 * G), 0, G - 1);
-    if (!cells.has(k)) cells.set(k, []); cells.get(k).push(t);
-  }
-  for (const [k, list] of cells) {
-    const ty = Math.floor(k / 100), leaves = new THREE.InstancedMesh(geos[ty], mats[ty], list.length), trunks = new THREE.InstancedMesh(tg[ty], tmat, list.length);
-    list.forEach((t, i) => {
-      Q.setFromAxisAngle(UP, t.a); P.set(t.x, t.h - 0.3, t.z); SC.set(t.s, t.s * (0.85 + t.c * 0.4), t.s); M4.compose(P, Q, SC);
-      leaves.setMatrixAt(i, M4); trunks.setMatrixAt(i, M4);
-      const v = 0.8 + ((t.a * 7.3) % 1) * 0.35; C.setRGB(v * (0.94 + t.c * 0.12), v, v * (1.04 - t.c * 0.1)); leaves.setColorAt(i, C);
-    });
-    for (const m of [leaves, trunks]) { m.computeBoundingSphere(); m.castShadow = true; m.receiveShadow = true; scene.add(m); }
-  }
-}
-function addGrass() {   // touffes d'herbe autour du pilote, de la couleur du sol, couchées par le vent
-  const R = 70, n = HQ ? 60000 : 16000, r = rng(5), P = [], C = [], N = [], I = [];
-  for (let b = 0; b < 14; b++) {
-    const a = r() * Math.PI * 2, h = 0.10 + r() * 0.20, w = 0.009, ox = (r() - 0.5) * 0.36, oz = (r() - 0.5) * 0.36, lean = r() * 0.12;
-    const dx = Math.cos(a), dz = Math.sin(a), sx = -dz * w, sz = dx * w, s = P.length / 3;
-    P.push(ox - sx, 0, oz - sz, ox + sx, 0, oz + sz,
-      ox + dx * lean * 0.5 + sx * 0.6, h * 0.55, oz + dz * lean * 0.5 + sz * 0.6, ox + dx * lean * 0.5 - sx * 0.6, h * 0.55, oz + dz * lean * 0.5 - sz * 0.6,
-      ox + dx * lean, h, oz + dz * lean);
-    C.push(0.55, 0.55, 0.55, 0.55, 0.55, 0.55, 0.9, 0.9, 0.9, 0.9, 0.9, 0.9, 1.12, 1.12, 1.05);
-    for (let k = 0; k < 5; k++) N.push(0, 1, 0);
-    I.push(s, s + 1, s + 2, s, s + 2, s + 3, s + 3, s + 2, s + 4);
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3));
-  g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); g.setIndex(I);
-  const mesh = new THREE.InstancedMesh(g, plantMaterial('grass'), n), M4 = new THREE.Matrix4(), Q = new THREE.Quaternion(), P3 = new V3(), SC = new V3(), col = new THREE.Color(), UP = new V3(0, 1, 0);
-  let k = 0;
-  for (let tries = 0; k < n && tries < n * 4; tries++) {
-    const x = PILOT.x + (r() - 0.5) * 2 * R, z = PILOT.z + (r() - 0.5) * 2 * R;
-    if (Math.hypot(x - PILOT.x, z - PILOT.z) > R || Math.hypot(x - TARGET.x, z - TARGET.z) < 16.5) continue;   // la cible reste visible
-    if (MAP.real) { const c = MAP.cls(x, z); if (c !== 0 && c !== 8 && c !== 12) continue; }
-    const h = height(x, z); if (h < waterLevel(x, z) + 0.3) continue;
-    const e = 1.5, sl = Math.hypot(height(x + e, z) - height(x - e, z), height(x, z + e) - height(x, z - e)) / (2 * e); if (sl > 0.85) continue;
-    terrainColor(x, z, h, sl, col); if (TW[0] < 0.6) continue;   // seulement sur l'herbe
-    const dry = r() < 0.25 ? r() * 0.5 : 0; col.multiplyScalar(0.8 + r() * 0.35); col.r += dry * 0.05; col.g += dry * 0.012;
-    Q.setFromAxisAngle(UP, r() * 6.283); const s = 0.8 + r() * 0.5; P3.set(x, h - 0.03, z); SC.set(s, s * (0.7 + r() * 0.6), s); M4.compose(P3, Q, SC);
-    mesh.setMatrixAt(k, M4); mesh.setColorAt(k, col); k++;
-  }
-  mesh.count = k; mesh.computeBoundingSphere(); mesh.receiveShadow = true; scene.add(mesh); world.grass = mesh;
-  SH.uGrassC.value.set(PILOT.x, 0, PILOT.z); SH.uGrassR.value = R;
-}
-function waterMaterial(nm, sea) {   // reflets du ciel, deux couches de vaguelettes qui ne se répètent pas
-  const m = new THREE.MeshStandardMaterial({ color: sea ? 0x1a4a63 : 0x173a4c, roughness: 0.1, metalness: 0, normalMap: nm, normalScale: new THREE.Vector2(0.3, 0.3), envMapIntensity: 1.0 });
-  m.onBeforeCompile = sh => {
-    sh.uniforms.uTime = SH.uTime;
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uTime;')
-      .replace('#include <normal_fragment_maps>', THREE.ShaderChunk.normal_fragment_maps.replace('vec3 mapN = texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0;',
-        'vec3 mapN = texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0; vec3 mapN2 = texture2D( normalMap, vNormalMapUv * 0.37 + vec2( uTime * 0.0021, - uTime * 0.0034 ) ).xyz * 2.0 - 1.0; mapN = normalize( vec3( ( mapN.xy + mapN2.xy ) * clamp( 40.0 / length( vViewPosition ), 0.12, 1.0 ), mapN.z ) );'));
-  };
-  m.customProgramCacheKey = () => 'water';
-  return m;
-}
-
 // --------- Monde ---------
 // lieu réel : couleurs d'après l'occupation du sol OpenStreetMap et l'altitude vraie (alpages, rochers, neige)
-function groundOut(r, g, b, out) {   // couleur finale du sol : un peu désaturée, comme vue à travers l'air
-  const l = 0.3 * r + 0.59 * g + 0.11 * b, k = 0.8;
-  out.setRGB(clamp((l + (r - l) * k) * 1.14, 0, 1), clamp((l + (g - l) * k) * 1.14, 0, 1), clamp((l + (b - l) * k) * 1.14, 0, 1), THREE.SRGBColorSpace);
-}
 function realColor(x, z, h, slope, out) {
-  twOne(0);
   const alt = h + MAP.alt0;
   const n1 = vnoise(x * 0.05, z * 0.05) * 0.5 + fbm(x * 0.012 + 3, z * 0.012 - 1, 2) * 0.5;
   const n2 = fbm(x * 0.003 + 9, z * 0.003 + 4, 2);
   let r = 0.30 + 0.05 * n1 + 0.05 * n2, g = 0.42 + 0.05 * n1 + 0.02 * n2, b = 0.16 + 0.025 * n1;
   const dry = sm01(n2 * 2.2 + 0.1) * 0.6; r += dry * 0.16; g += dry * 0.07; b += dry * 0.03;
-  const alp = sm01((alt - 1750 - 150 * n2) / 500) * 0.6; twMix(2, alp * 0.25); r = lerp(r, 0.45 + 0.05 * n1, alp); g = lerp(g, 0.46 + 0.04 * n1, alp); b = lerp(b, 0.25, alp);
+  const alp = sm01((alt - 1750 - 150 * n2) / 500) * 0.6; r = lerp(r, 0.45 + 0.05 * n1, alp); g = lerp(g, 0.46 + 0.04 * n1, alp); b = lerp(b, 0.25, alp);
   const c = MAP.cls(x, z);
   if (c === 8) {   // cultures : parcelles
     const f = fieldAt(x, z), row = 0.5 + 0.5 * Math.sin(f.fx * 1.6);
     const C = [[r, g, b], [0.78 + 0.05 * n1, 0.67 + 0.04 * n1, 0.36], [0.45 + 0.05 * row, 0.36 + 0.04 * row, 0.25 + 0.03 * row], [0.40 + 0.04 * row, 0.56 + 0.05 * row, 0.22]][f.type];
     r = lerp(r, C[0], 0.8); g = lerp(g, C[1], 0.8); b = lerp(b, C[2], 0.8);
-    if (f.type === 2) twMix(5, 0.8); else if (f.type === 1) twMix(6, 0.25);
-  } else if (c >= 1 && c <= 3) { twMix(1, 0.8); r = lerp(r, 0.15 + 0.03 * n1, 0.75); g = lerp(g, 0.24 + 0.03 * n1, 0.75); b = lerp(b, 0.10, 0.75); }   // sous-bois
-  else if (c === 4) { twOne(7); r = 0.52; g = 0.50; b = 0.47; }
-  else if (c === 5) { twOne(3); r = 0.78 + 0.03 * n1; g = 0.67 + 0.03 * n1; b = 0.48; }
-  else if (c === 7) { twOne(4); r = 0.90; g = 0.94; b = 0.98; }
-  else if (c === 9 || c === 13) { twOne(6); r = 0.13; g = 0.27; b = 0.34; }   // eau (visible là où aucun plan d'eau n'est posé : rivières, lacs lointains)
-  else if (c === 10) { twOne(7); r = 0.42 + 0.03 * n1; g = 0.41 + 0.03 * n1; b = 0.39; }
-  else if (c === 11) { twOne(6); r = 0.58 + 0.03 * n1; g = 0.52 + 0.03 * n1; b = 0.40; }
-  else if (c === 12) { twMix(7, 0.45); r = lerp(r, 0.50, 0.45); g = lerp(g, 0.50, 0.45); b = lerp(b, 0.44, 0.45); }
+  } else if (c >= 1 && c <= 3) { r = lerp(r, 0.15 + 0.03 * n1, 0.75); g = lerp(g, 0.24 + 0.03 * n1, 0.75); b = lerp(b, 0.10, 0.75); }   // sous-bois
+  else if (c === 4) { r = 0.52; g = 0.50; b = 0.47; }
+  else if (c === 5) { r = 0.78 + 0.03 * n1; g = 0.67 + 0.03 * n1; b = 0.48; }
+  else if (c === 7) { r = 0.90; g = 0.94; b = 0.98; }
+  else if (c === 9 || c === 13) { r = 0.13; g = 0.27; b = 0.34; }   // eau (visible là où aucun plan d'eau n'est posé : rivières, lacs lointains)
+  else if (c === 10) { r = 0.42 + 0.03 * n1; g = 0.41 + 0.03 * n1; b = 0.39; }
+  else if (c === 11) { r = 0.58 + 0.03 * n1; g = 0.52 + 0.03 * n1; b = 0.40; }
+  else if (c === 12) { r = lerp(r, 0.50, 0.45); g = lerp(g, 0.50, 0.45); b = lerp(b, 0.44, 0.45); }
   const rk = c === 6 ? 0.9 : clamp(sm01((slope - 0.85) / 0.5) + sm01((alt - 2350 - 200 * n1) / 400) * 0.85, 0, 1);
-  r = lerp(r, 0.41 + 0.05 * n1, rk); g = lerp(g, 0.40 + 0.05 * n1, rk); b = lerp(b, 0.37 + 0.04 * n1, rk); twMix(2, rk);
-  if (MAP.sea) { const sand = (1 - sm01((h - WATER - 1.8) / 1.5)) * 0.85; twMix(3, sand); r = lerp(r, 0.78, sand); g = lerp(g, 0.68, sand); b = lerp(b, 0.50, sand); }
-  const snow = sm01((alt - 2950 - 150 * n1) / 200) * (1 - sm01((slope - 1.0) / 0.4)); twMix(4, snow);
+  r = lerp(r, 0.47 + 0.05 * n1, rk); g = lerp(g, 0.45 + 0.05 * n1, rk); b = lerp(b, 0.42 + 0.04 * n1, rk);
+  if (MAP.sea) { const sand = (1 - sm01((h - WATER - 1.8) / 1.5)) * 0.85; r = lerp(r, 0.78, sand); g = lerp(g, 0.68, sand); b = lerp(b, 0.50, sand); }
+  const snow = sm01((alt - 2950 - 150 * n1) / 200) * (1 - sm01((slope - 1.0) / 0.4));
   r = lerp(r, 0.93, snow); g = lerp(g, 0.95, snow); b = lerp(b, 0.98, snow);
   const dl = Math.hypot(x - TARGET.x, (z - TARGET.z) * 0.8), mown = (1 - sm01((dl - 26) / 10)) * 0.5;
   r += mown * 0.04; g += mown * 0.09; b += mown * 0.02;
-  groundOut(r, g, b, out);
+  out.setRGB(clamp(r * 1.18, 0, 1), clamp(g * 1.18, 0, 1), clamp(b * 1.18, 0, 1), THREE.SRGBColorSpace);
 }
 function terrainColor(x, z, h, slope, out) {
   if (MAP.real) return realColor(x, z, h, slope, out);
-  twOne(0);
   const n1 =vnoise(x * 0.05, z * 0.05) * 0.5 + fbm(x * 0.012 + 3, z * 0.012 - 1, 2) * 0.5;
   const n2 = fbm(x * 0.003 + 9, z * 0.003 + 4, 2);
   let r = 0.30 + 0.05 * n1 + 0.05 * n2, g = 0.42 + 0.05 * n1 + 0.02 * n2, b = 0.16 + 0.025 * n1;
@@ -1854,22 +1641,32 @@ function terrainColor(x, z, h, slope, out) {
     const f = fieldAt(x, z), k = 0.85, row = 0.5 + 0.5 * Math.sin(f.fx * 1.6);
     const C = [[r, g, b], [0.80 + 0.05 * n1, 0.68 + 0.04 * n1, 0.36], [0.45 + 0.05 * row, 0.35 + 0.04 * row, 0.24 + 0.03 * row], [0.40 + 0.04 * row, 0.57 + 0.05 * row, 0.22]][f.type];
     r = lerp(r, C[0], k); g = lerp(g, C[1], k); b = lerp(b, C[2], k);
-    if (f.type === 2) twMix(5, 0.85); else if (f.type === 1) twMix(6, 0.25);
   }
   const chalk = MAP === MAPS.falaise && h < 120 ? 1 : 0;   // falaise de craie blanche : toute la face est en roche
   const rk = chalk ? sm01((slope - 0.45) / 0.3) : clamp(sm01((slope - 0.8) / 0.5) * (0.6 + 0.4 * sm01((h - 60) / 100)) + sm01((h - 280) / 220) * 0.75, 0, 1);
-  twMix(2, rk); r = lerp(r, lerp(0.47, 0.84, chalk) + 0.05 * n1, rk); g = lerp(g, lerp(0.45, 0.82, chalk) + 0.05 * n1, rk); b = lerp(b, lerp(0.41, 0.76, chalk) + 0.04 * n1, rk);
+  r = lerp(r, lerp(0.47, 0.84, chalk) + 0.05 * n1, rk); g = lerp(g, lerp(0.45, 0.82, chalk) + 0.05 * n1, rk); b = lerp(b, lerp(0.41, 0.76, chalk) + 0.04 * n1, rk);
   if (MAP === MAPS.falaise && z - edgeF(x) > CFACE * 0.75) {   // plage de sable, sable mouillé et écume au bord de l'eau
     const sand = 1 - sm01((h - 2.4) / 1.2), wetS = 1 - sm01((h - 0.4) / 0.9), foam = Math.exp(-((h + 0.05) * (h + 0.05)) / 0.02);
-    twMix(3, sand); r = lerp(r, 0.86 + 0.03 * n1, sand); g = lerp(g, 0.78 + 0.03 * n1, sand); b = lerp(b, 0.60, sand);
+    r = lerp(r, 0.86 + 0.03 * n1, sand); g = lerp(g, 0.78 + 0.03 * n1, sand); b = lerp(b, 0.60, sand);
     r = lerp(r, 0.60, wetS * 0.6); g = lerp(g, 0.55, wetS * 0.6); b = lerp(b, 0.45, wetS * 0.6);
     r = lerp(r, 0.95, foam); g = lerp(g, 0.96, foam); b = lerp(b, 0.97, foam);
   }
-  const snow = sm01((h - 600 - 60 * n1) / 80) * (1 - sm01((slope - 0.9) / 0.4)); twMix(4, snow);
+  const snow = sm01((h - 600 - 60 * n1) / 80) * (1 - sm01((slope - 0.9) / 0.4));
   r = lerp(r, 0.93, snow); g = lerp(g, 0.95, snow); b = lerp(b, 0.98, snow);
   const dl = Math.hypot(x - TARGET.x, (z - TARGET.z) * 0.8), mown = (1 - sm01((dl - 26) / 10)) * 0.5;
   r += mown * 0.04; g += mown * 0.09; b += mown * 0.02;
-  groundOut(r, g, b, out);
+  out.setRGB(clamp(r * 1.18, 0, 1), clamp(g * 1.18, 0, 1), clamp(b * 1.18, 0, 1), THREE.SRGBColorSpace);
+}
+function makeGrassTexture() {
+  const c = document.createElement('canvas'); c.width = c.height = 256; const x = c.getContext('2d');
+  x.fillStyle = '#e6e6e6'; x.fillRect(0, 0, 256, 256);
+  const r = rng(3);
+  for (let i = 0; i < 6000; i++) {
+    const v = 185 + r() * 70 | 0; x.strokeStyle = `rgb(${v},${v},${v})`; x.globalAlpha = 0.6;
+    const px = r() * 256, py = r() * 256; x.beginPath(); x.moveTo(px, py); x.lineTo(px + (r() - 0.5) * 3, py - 2 - r() * 4); x.stroke();
+  }
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = renderer.capabilities.getMaxAnisotropy(); return t;
 }
 function treeOK(x, z, r) {
   if (MAP.real) {   // lieu réel : les arbres sont là où OpenStreetMap indique un bois ou une haie
@@ -1902,28 +1699,26 @@ function makeWaterNormals() {   // vaguelettes : somme d'ondes aléatoires (text
   ctx.putImageData(img, 0, 0);
   const t = new THREE.CanvasTexture(cv); t.wrapS = t.wrapT = THREE.RepeatWrapping; return t;
 }
-function makeTerrain(size, seg, cx, cz, hole, detail) {
-  const geo = new THREE.PlaneGeometry(size, size, seg, seg); geo.rotateX(-Math.PI / 2); geo.deleteAttribute('uv');
+function makeTerrain(size, seg, cx, cz, hole, detail, tex) {
+  const geo = new THREE.PlaneGeometry(size, size, seg, seg); geo.rotateX(-Math.PI / 2);
   const pos = geo.attributes.position, N = pos.count, cell = size / seg;
   for (let i = 0; i < N; i++) {
     const x = pos.getX(i) + cx, z = pos.getZ(i) + cz;
     let h = detail ? height(x, z) : baseHeight(x, z);
     if (hole) { const m = Math.min(x - hole.x0, hole.x1 - x, z - hole.z0, hole.z1 - z); if (m > cell * 1.05) h -= 30; else if (m > 0) h -= 3; }
-    if (MAP.real && MAP.cls(x, z) === 9) h -= detail ? 1.5 : 4;   // lacs : le fond passe sous la surface de l'eau
     pos.setXYZ(i, x, h, z);
   }
   geo.computeVertexNormals();
-  // couleur du sol (occupation du sol, altitude, pente) + poids des photos à mélanger
-  const nrm = geo.attributes.normal, col = new Float32Array(N * 3), w0 = new Uint8Array(N * 4), w1 = new Uint8Array(N * 4), c = new THREE.Color();
+  const nrm = geo.attributes.normal, col = new Float32Array(N * 3), c = new THREE.Color(), uv = geo.attributes.uv;
   for (let i = 0; i < N; i++) {
     const ny = nrm.getY(i), slope = Math.sqrt(Math.max(0, 1 - ny * ny)) / Math.max(ny, 0.05);
     terrainColor(pos.getX(i), pos.getZ(i), pos.getY(i), slope, c);
     col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b;
-    for (let j = 0; j < 4; j++) { w0[i * 4 + j] = TW[j] * 255 + 0.5; w1[i * 4 + j] = TW[j + 4] * 255 + 0.5; }
+    if (tex) uv.setXY(i, pos.getX(i) / 5, pos.getZ(i) / 5);
   }
   geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  geo.setAttribute('tw0', new THREE.BufferAttribute(w0, 4, true)); geo.setAttribute('tw1', new THREE.BufferAttribute(w1, 4, true));
-  const mesh = new THREE.Mesh(geo, groundMaterial()); mesh.receiveShadow = true; mesh.castShadow = !!(detail && csm);
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.97, metalness: 0, map: tex || null });
+  const mesh = new THREE.Mesh(geo, mat); mesh.receiveShadow = !!detail;
   return mesh;
 }
 function groundRing(cx, cz, r0, r1, color, seg = 96) {
@@ -1938,8 +1733,6 @@ function groundRing(cx, cz, r0, r1, color, seg = 96) {
   m.receiveShadow = true; return m;
 }
 // lieu réel : plans d'eau (au niveau mesuré sur le relief) et bâtiments OpenStreetMap
-const BROOF = [[0.16, 0.16, 0.17], [0.30, 0.13, 0.08], [0.12, 0.13, 0.15], [0.22, 0.17, 0.13], [0.35, 0.16, 0.10]];   // ardoise, tuiles, tôle, bardeaux
-const BWALL = [[0.72, 0.68, 0.60], [0.80, 0.76, 0.68], [0.62, 0.58, 0.50], [0.30, 0.20, 0.12], [0.70, 0.62, 0.50], [0.76, 0.74, 0.70]];   // crépis, chalets en bois
 function addRealFeatures(wmat) {
   const ring = f => { const p = []; for (let i = 0; i < f.length; i += 2) { const [x, z] = MAP.toLocal(f[i], f[i + 1]); p.push(new THREE.Vector2(x, -z)); } return p; };
   const lg = [];
@@ -1954,32 +1747,27 @@ function addRealFeatures(wmat) {
   for (const b of MAP.buildings) {
     const p = ring(b.ring); if (p.length < 3) continue;
     const g = new THREE.ExtrudeGeometry(new THREE.Shape(p), { depth: b.h, bevelEnabled: false, curveSegments: 1 });
-    g.rotateX(-Math.PI / 2); g.translate(0, b.base - MAP.alt0 - 0.5 + (b.minH || 0), 0);
-    const k = (Math.abs(b.ring[0] * 7.13 + b.ring[1] * 3.71) % 1), roof = BROOF[(k * 7 | 0) % BROOF.length], wall = BWALL[(k * 13 | 0) % BWALL.length];
-    const nm = g.attributes.normal, cc = new Float32Array(nm.count * 3);
-    for (let i = 0; i < nm.count; i++) { const c = Math.abs(nm.getY(i)) > 0.5 ? roof : wall; cc[i * 3] = c[0]; cc[i * 3 + 1] = c[1]; cc[i * 3 + 2] = c[2]; }
-    g.setAttribute('color', new THREE.BufferAttribute(cc, 3)); geos.push(g);
+    g.rotateX(-Math.PI / 2); g.translate(0, b.base - MAP.alt0 - 0.5 + (b.minH || 0), 0); geos.push(g);
   }
   if (geos.length) {
     const g = mergeGeometries(geos); geos.forEach(x => x.dispose());
-    const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }));
+    const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: 0xd9d1c3, roughness: 0.85 }));
     m.castShadow = m.receiveShadow = true; scene.add(m);
   }
 }
 const world = {};
-const DBG = { cam: null };   // tests : caméra fixe [x, y, z, cible x, y, z]
 function buildWorld() {
-  scene.add(makeTerrain(2000, HQ ? 500 : 300, 0, 100, null, true));
-  scene.add(makeTerrain(18000, HQ ? 400 : 260, 0, 350, { x0: -1000, x1: 1000, z0: -900, z1: 1100 }, false));
+  const grass = makeGrassTexture();
+  scene.add(makeTerrain(2000, HQ ? 400 : 260, 0, 100, null, true, grass));
+  scene.add(makeTerrain(18000, 220, 0, 350, { x0: -1000, x1: 1000, z0: -900, z1: 1100 }, false));
   const waterSz = MAP.sea ? 40000 : 9000, wn = makeWaterNormals();
   wn.repeat.set(waterSz / 45, waterSz / 45);
-  const water = new THREE.Mesh(new THREE.PlaneGeometry(waterSz, waterSz), waterMaterial(wn, MAP.sea));
-  const wnLake = wn.clone(); wnLake.repeat.set(1 / 45, 1 / 45); wnLake.needsUpdate = true; world.waterMaps = [wn, wnLake];   // lacs : leurs coordonnées sont en mètres
+  const water = new THREE.Mesh(new THREE.PlaneGeometry(waterSz, waterSz), new THREE.MeshStandardMaterial({ color: MAP.sea ? 0x1f5470 : 0x24506e, roughness: 0.12, metalness: 0.1, normalMap: wn, normalScale: new THREE.Vector2(0.22, 0.22) }));
   water.rotation.x = -Math.PI / 2; water.position.set(0, WATER, MAP.real ? 0 : MAP.sea ? 12000 : 1500); scene.add(water); world.water = water;
   water.visible = !MAP.real || MAP.sea;
-  if (MAP.real) addRealFeatures(waterMaterial(wnLake, false));
+  if (MAP.real) addRealFeatures(water.material);
   // arbres
-  const r = rng(42), count = MAP.real ? (HQ ? 28000 : 8000) : HQ ? 4000 : 1200, trees = [];
+  const r = rng(42), count = MAP.real ? (HQ ? 16000 : 5000) : HQ ? 2600 : 900, trees = [];
   for (let tries = 0; trees.length < count && tries < count * 14; tries++) {
     const x = (r() - 0.5) * 1950, z = -880 + r() * 1960;
     if (!treeOK(x, z, r)) continue;
@@ -1990,8 +1778,22 @@ function buildWorld() {
     if (MAP.real) { const c = MAP.cls(x, z); t = c === 2 ? 0 : c === 3 ? 1 : r() < 0.25 + 0.6 * sm01((h + MAP.alt0 - 700) / 900) ? 0 : 1; }
     trees.push({ x, z, h, s: MAP.real ? s * 1.35 : s, t, c: r(), a: r() * 6.28 });
   }
-  addTrees(trees);
-  addGrass();
+  const trunkG = new THREE.CylinderGeometry(0.22, 0.34, 2.6, 6); trunkG.translate(0, 1.3, 0);
+  const coneG = new THREE.ConeGeometry(2.3, 7.5, 7); coneG.translate(0, 2.2 + 3.75, 0);
+  const blobG = new THREE.IcosahedronGeometry(3.1, 1); blobG.scale(1, 0.85, 1); blobG.translate(0, 5.0, 0);
+  const tm = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, flatShading: true });
+  const trunks = new THREE.InstancedMesh(trunkG, new THREE.MeshStandardMaterial({ color: 0x5a4330, roughness: 1 }), trees.length);
+  const cones = new THREE.InstancedMesh(coneG, tm, trees.filter(t => t.t === 0).length);
+  const blobs = new THREE.InstancedMesh(blobG, tm, trees.filter(t => t.t === 1).length);
+  const M4 = new THREE.Matrix4(), Q = new THREE.Quaternion(), P = new V3(), SC = new V3(), C = new THREE.Color();
+  let ic = 0, ib = 0;
+  trees.forEach((t, i) => {
+    Q.setFromAxisAngle(new V3(0, 1, 0), t.a); P.set(t.x, t.h - 0.3, t.z); SC.set(t.s, t.s * (0.85 + t.c * 0.4), t.s); M4.compose(P, Q, SC);
+    trunks.setMatrixAt(i, M4);
+    if (t.t === 0) { C.setRGB(0.10 + t.c * 0.05, 0.22 + t.c * 0.07, 0.10, THREE.SRGBColorSpace); cones.setMatrixAt(ic, M4); cones.setColorAt(ic++, C); }
+    else { C.setRGB(0.20 + t.c * 0.10, 0.33 + t.c * 0.1, 0.12, THREE.SRGBColorSpace); blobs.setMatrixAt(ib, M4); blobs.setColorAt(ib++, C); }
+  });
+  scene.add(trunks, cones, blobs);
   // manche à air
   const wsx = PILOT.x + 9, wsz = PILOT.z - 3, wsh = height(wsx, wsz);
   const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.04, 4.2, 8), new THREE.MeshStandardMaterial({ color: 0xbbbbbb, metalness: 0.6, roughness: 0.4 }));
@@ -2020,37 +1822,22 @@ function buildWorld() {
     pl.rotation.y = Math.PI / 2; pl.position.set(bx, PILOT.y + 12, z0 + 140); f3f.add(pl);
   }
   scene.add(f3f); world.f3f = f3f;
-  // nuages : couche de cumulus (bruit fractal) qui dérive avec le vent ; leurs ombres passent sur le sol
-  SH.uCloudBase.value = (MAP.cloudBase || 1050) + 250;
-  const cm = new THREE.ShaderMaterial({
-    uniforms: { uNoise: SH.uNoise, uCloudOff: SH.uCloudOff, uCloudCover: SH.uCloudCover, uCloudBase: SH.uCloudBase, uSunDir: SH.uSunDir, uSunCol: { value: sun.color }, uFog: { value: scene.fog.color } },
-    vertexShader: `#include <common>
-#include <logdepthbuf_pars_vertex>
-varying vec3 vW;
-void main() {
-  vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w;
-  #include <logdepthbuf_vertex>
-}`,
-    fragmentShader: `#include <common>
-#include <logdepthbuf_pars_fragment>
-${CLOUD_GLSL}
-uniform vec3 uSunCol; uniform vec3 uFog; varying vec3 vW;
-void main() {
-  #include <logdepthbuf_fragment>
-  float d = cloudDens(vW.xz); if (d < 0.003) discard;
-  float lit = cloudDens(vW.xz + uSunDir.xz * 420.0);
-  float dist = length(vW - cameraPosition), fade = 1.0 - smoothstep(8000.0, 24000.0, dist);
-  vec3 bright = uSunCol * 2.2 + vec3(0.35, 0.40, 0.48), base = uSunCol * 0.9 + vec3(0.30, 0.35, 0.44);
-  vec3 col = mix(bright, base, clamp(d * 0.8 + lit * 0.3, 0.0, 1.0));
-  col = mix(uFog * 1.6, col, 0.2 + 0.8 * fade);
-  gl_FragColor = vec4(col, smoothstep(0.0, 0.35, d) * (0.1 + 0.9 * fade));
-  #include <tonemapping_fragment>
-  #include <colorspace_fragment>
-}`,
-    transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false
-  });
-  const cp = new THREE.Mesh(new THREE.PlaneGeometry(52000, 52000), cm); cp.rotation.x = Math.PI / 2; cp.position.y = SH.uCloudBase.value;
-  cp.frustumCulled = false; cp.renderOrder = 1; scene.add(cp); world.cloudPlane = cp;
+  // nuages
+  const cc = document.createElement('canvas'); cc.width = cc.height = 128; const cx = cc.getContext('2d');
+  const gr = cx.createRadialGradient(64, 64, 4, 64, 64, 62); gr.addColorStop(0, 'rgba(255,255,255,0.95)'); gr.addColorStop(0.5, 'rgba(255,255,255,0.55)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+  cx.fillStyle = gr; cx.fillRect(0, 0, 128, 128);
+  const ct = new THREE.CanvasTexture(cc); ct.colorSpace = THREE.SRGBColorSpace;
+  const cmat = new THREE.SpriteMaterial({ map: ct, transparent: true, depthWrite: false, fog: false, opacity: 0.85 });
+  const cmat2 = new THREE.SpriteMaterial({ map: ct, transparent: true, depthWrite: false, fog: false, opacity: 0.8, color: 0xc9d2dc });
+  const clouds = new THREE.Group(), cr = rng(11);
+  for (let i = 0; i < 36; i++) {
+    const x0 = (cr() - 0.5) * 13000, z0 = (cr() - 0.5) * 13000 + 1200, y0 = (MAP.cloudBase || 1050) + cr() * 500, n = 5 + (cr() * 7 | 0);
+    for (let j = 0; j < n; j++) {
+      const s = new THREE.Sprite(j < 2 ? cmat2 : cmat), sz = 260 + cr() * 420;
+      s.position.set(x0 + (cr() - 0.5) * 520, y0 + (j < 2 ? -40 : cr() * 160), z0 + (cr() - 0.5) * 360); s.scale.set(sz, sz * 0.62, 1); clouds.add(s);
+    }
+  }
+  scene.add(clouds); world.clouds = clouds;
   // particules de thermiques (aide visuelle)
   const NP = 840, pg = new THREE.BufferGeometry(); pg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(NP * 3), 3));
   world.parts = new THREE.Points(pg, new THREE.PointsMaterial({ color: 0xd8ffe4, size: 3.2, transparent: true, opacity: 0.7, depthWrite: false }));
@@ -2232,7 +2019,7 @@ function audioUpdate(dt, vario, eye) {
   const mOn = gl.motorOn && GAME.state === 'flying' && !GAME.paused;
   AU.mg.gain.setTargetAtTime(mOn ? 0.09 * (S.cam === 'pilote' ? 1 / (1 + (dist / 30) * (dist / 30)) : 0.5) : 0, t, 0.08);
   AU.mo.frequency.setTargetAtTime((150 + gl.airspeed * 4) * dop, t, 0.1);
-  AU.amb.g.gain.setTargetAtTime(S.windSound && S.cam === 'pilote' ? clamp(S.wind / 15, 0, 1) * 0.22 * (0.7 + 0.3 * Math.sin(performance.now() / 1300)) : 0, t, 0.2);
+  AU.amb.g.gain.setTargetAtTime(S.windSound && S.cam === 'pilote' ? clamp(WOBS.inst / 11, 0, 1.2) * 0.22 : 0, t, 0.25);
 }
 
 // =====================================================================
@@ -2271,7 +2058,7 @@ function setGlider(id) {
   if (!S.fm[def.id]) { S.fm[def.id] = defaultModes(glider); save(); }
   Object.assign(glider.fmc, S.fm[def.id][S.fmIdx]);
   if ($('fmTable')) buildFmTable();
-  scene.add(glider.root); csmScene(glider.root);
+  scene.add(glider.root);
   sun.shadow.camera.left = sun.shadow.camera.bottom = -Math.max(4, glider.span * 1.6);
   sun.shadow.camera.right = sun.shadow.camera.top = Math.max(4, glider.span * 1.6);
   sun.shadow.camera.near = 1; sun.shadow.camera.far = 400; sun.shadow.camera.updateProjectionMatrix();
@@ -2401,7 +2188,7 @@ function updateCamera(dt) {
     camLook.copy(gp); fov = Math.max(S.fov, 60);
   }
   camFov = lerp(camFov, fov, 1 - Math.exp(-dt * 6));
-  if (Math.abs(camera.fov - camFov) > 0.01) { camera.fov = camFov; camera.updateProjectionMatrix(); if (csm) csm.updateFrustums(); }
+  if (Math.abs(camera.fov - camFov) > 0.01) { camera.fov = camFov; camera.updateProjectionMatrix(); }
   camera.near = S.cam === 'fpv' ? 0.05 : 0.1;
   sun.position.copy(gp).addScaledVector(SUN_DIR, 200); sun.target.position.copy(gp);
   sky.position.copy(camera.position);
@@ -2425,7 +2212,7 @@ function updateHUD(dt) {
   $('hCrow').style.height = (IN.crow * 100) + '%';
   const v = GAME.vario, vb = $('hVarBar'), w = Math.min(50, Math.abs(v) / 5 * 50);
   vb.style.width = w + '%'; vb.style.left = v >= 0 ? '50%' : (50 - w) + '%'; vb.style.background = v >= 0 ? 'var(--ok)' : 'var(--bad)';
-  const fwd = camera.getWorldDirection(_v2), camYaw = Math.atan2(fwd.x, fwd.z), wa = Math.atan2(WIND.dx, WIND.dz);
+  const fwd = camera.getWorldDirection(_v2), camYaw = Math.atan2(fwd.x, fwd.z), wa = Math.hypot(WOBS.dx, WOBS.dz) > 0.05 ? Math.atan2(WOBS.dx, WOBS.dz) : Math.atan2(WIND.dx, WIND.dz);
   $('windArrow').style.transform = `rotate(${-(wa - camYaw)}rad)`;
   hudT -= dt; if (hudT > 0) return; hudT = 0.1;
   const g = glider;
@@ -2434,7 +2221,7 @@ function updateHUD(dt) {
   $('hVar').textContent = (v >= 0 ? '+' : '') + v.toFixed(1);
   $('hDist').textContent = g.pos.distanceTo(PILOT_EYE).toFixed(0);
   $('hTime').textContent = fmtTime(GAME.flightT);
-  $('hWind').textContent = S.wind.toFixed(S.wind % 1 ? 1 : 0);
+  $('hWind').textContent = WOBS.spd.toFixed(1);
   $('hCam').textContent = CAM_NAMES[S.cam] + ' · ' + FM_NAMES[S.fmIdx] + (GAME.paused ? ' · pause' : '') + (glider.motorOn ? ' · MOTEUR' : '') + (glider.tow ? ' · SANDOW' : '');
   $('padTag').textContent = IN.pad ? '🎮 ' + IN.pad.id.replace(/\(.*?\)/g, '').trim().slice(0, 40) : 'Clavier (aucune radio détectée)';
   const task = $('task');
@@ -3023,6 +2810,7 @@ function updateAxesLive() {
 //  Boucle principale
 // =====================================================================
 const DT = 1 / 500;
+const WOBS = { spd: S.wind, dx: 0, dz: -1, inst: 0 };   // vent mesuré au décollage (affichage, son)
 let last = performance.now(), padUiT = 0;
 const _tilt = new V3();
 function updateThermalViz() {
@@ -3118,11 +2906,11 @@ function frame(now) {
   const running = !GAME.menu && !GAME.paused;
   if (running) {
     glider.mix(IN);
-    if (GAME.state === 'hand') { placeHand(); GAME.simT += dt; }
+    if (GAME.state === 'hand') { placeHand(); airAdvance(dt); GAME.simT += dt; }
     else {
       const t0 = GAME.simT, x0 = glider.pos.x;
       GAME.acc += dt; let n = 0;
-      while (GAME.acc >= DT && n < 40) { glider.step(DT, GAME.simT); GAME.simT += DT; GAME.acc -= DT; n++; }
+      while (GAME.acc >= DT && n < 40) { airAdvance(DT); glider.step(DT, GAME.simT); GAME.simT += DT; GAME.acc -= DT; n++; }
       if (n >= 40) GAME.acc = 0;
       if (GAME.state === 'flying') {
         GAME.flightT += dt;
@@ -3139,13 +2927,20 @@ function frame(now) {
     thermalsUpdate(dt);
     const vy = GAME.state === 'flying' ? glider.vel.y : 0;
     GAME.vario = lerp(GAME.vario, vy, 1 - Math.exp(-dt / 0.45));
-    for (const t of world.waterMaps) { t.offset.x += dt * 0.010; t.offset.y += dt * 0.006; }
-    SH.uCloudOff.value.x -= WIND.dx * S.wind * 1.6 * dt; SH.uCloudOff.value.y -= WIND.dz * S.wind * 1.6 * dt;
+    if (world.water) { const o = world.water.material.normalMap.offset; o.x += dt * 0.010; o.y += dt * 0.006; }
+    world.clouds.position.x += WIND.dx * S.wind * 1.6 * dt; world.clouds.position.z += WIND.dz * S.wind * 1.6 * dt;
+    if (Math.abs(world.clouds.position.x) > 4000) world.clouds.position.x *= -0.98;
+    if (Math.abs(world.clouds.position.z) > 4000) world.clouds.position.z *= -0.98;
   }
   // manche à air
-  windBase(world.sockPos.x, world.sockPos.y, world.sockPos.z);
-  turbAt(world.sockPos.x, world.sockPos.y, world.sockPos.z, GAME.simT, WB.turbA, TB);
-  const wx = WB.x + TB[0], wz = WB.z + TB[2], ws = Math.hypot(wx, wz);
+  const sp = world.sockPos;
+  windBase(sp.x, sp.y, sp.z);
+  turbAt(sp.x, sp.y, sp.z, WB.hag, TB); thermalLift(sp.x, sp.y, sp.z);
+  const wx = WB.x + TB[0] + TIN.x, wz = WB.z + TB[2] + TIN.z, ws = Math.hypot(wx, wz);
+  {   // vent « de référence » au décollage (sans le ralentissement près du sol), lissé sur ≈ 1,5 s : affichage et son
+    const k = 1 - Math.exp(-dt / 1.5), ref = Math.hypot(WB.x, WB.z) / Math.max(0.3, WB.prof), m = ws / Math.max(0.3, WB.prof);
+    WOBS.spd = lerp(WOBS.spd, Math.max(0, lerp(ref, m, 0.35)), k); WOBS.dx = lerp(WOBS.dx, wx, k); WOBS.dz = lerp(WOBS.dz, wz, k); WOBS.inst = ws;
+  }
   world.sock.rotation.set(0, Math.atan2(-wz, wx), -(1 - clamp(ws / 7, 0, 1)) * 75 * DEG + Math.sin(GAME.simT * 7) * 0.03, 'YZX');
   updateThermalParts(running ? dt : 0);
   if (running) updateBirds(dt);
@@ -3158,10 +2953,7 @@ function frame(now) {
     a.setXYZ(0, glider.pos.x, glider.pos.y, glider.pos.z); a.setXYZ(1, t.x, t.y, t.z); a.needsUpdate = true;
     world.stake.position.set(t.x, t.y + 0.2, t.z);
   }
-  if (DBG.cam) { camera.position.set(DBG.cam[0], DBG.cam[1], DBG.cam[2]); camera.lookAt(DBG.cam[3], DBG.cam[4], DBG.cam[5]); } else updateCamera(dt);
-  SH.uTime.value = now / 1000; SH.uWind.value = S.wind; SH.uWindDir.value.set(WIND.dx, WIND.dz);
-  world.cloudPlane.position.set(camera.position.x, SH.uCloudBase.value, camera.position.z);
-  if (csm) csm.update();
+  updateCamera(dt);
   updateHUD(dt);
   audioUpdate(dt, GAME.vario, PILOT_EYE);
   if (GAME.menu) { padUiT -= dt; if (padUiT <= 0) { padUiT = 0.05; updateAxesLive(); if (!!IN.pad !== $('padStatus').classList.contains('ok')) refreshPadUI(); } }
@@ -3171,14 +2963,13 @@ function frame(now) {
 // =====================================================================
 //  Démarrage
 // =====================================================================
-setTimeout(async () => {
+setTimeout(() => {
   const tStart = performance.now();
   PILOT.y = height(PILOT.x, PILOT.z);
   PILOT_EYE.set(PILOT.x, PILOT.y + 1.7, PILOT.z);
   setSun();
-  await loadGroundTextures();
+  const tR = performance.now(); roughInit(); windCalib(); console.log('Rugosité du sol :', Math.round(performance.now() - tR), 'ms · vent au large = vent au décollage ×', WCAL.k.toFixed(2));
   buildWorld();
-  csmScene(scene);
   thermalsInit();
   buildMenu();
   syncInputs();
@@ -3189,7 +2980,7 @@ setTimeout(async () => {
   console.log('PenteSim prêt en', Math.round(performance.now() - tStart), 'ms');
   refreshPadUI();
   requestAnimationFrame(frame);
-  window.SIM = { get glider() { return glider; }, THREE, csm, SH, DBG, toggleMenu, S, GAME, WB, windBase, launch, toHand, height, baseHeight, TH, IN, F3F, setGlider, camera, renderer, scene, world, updateBirds, thermalsUpdate, thermalsInit, thermalLift, MAP, SP, openSpotUI, setSpotPoint, generateSpot, waterLevel };
+  window.SIM = { get glider() { return glider; }, S, GAME, WB, windBase, turbAt, AIR, ROUGH, rough, WOBS, TIN, WCAL, ridgeAt, launch, toHand, height, baseHeight, TH, IN, F3F, setGlider, camera, renderer, scene, world, updateBirds, thermalsUpdate, thermalsInit, thermalLift, MAP, SP, openSpotUI, setSpotPoint, generateSpot, waterLevel };
 }, 30);
 </script>
 </body>

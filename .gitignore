@@ -10,3 +10,6 @@ exe/vendor/
 exe/build.log
 exe/*.spec
 __pycache__/
+godot-engine/
+godot/.godot/
+godot/spots/
