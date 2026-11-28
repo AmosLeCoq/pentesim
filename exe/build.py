@@ -1,7 +1,7 @@
 """Fabrique PenteSim.exe.
 
 1. télécharge three.js r160 et Leaflet 1.9.4 dans ./vendor s'ils manquent (une seule fois) ;
-2. copie ../index.html (le jeu) dans ./web en remplaçant le CDN par ./vendor (le jeu marche hors-ligne,
+2. copie ../index.html (le jeu) et ../textures dans ./web en remplaçant le CDN par ./vendor (le jeu marche hors-ligne,
    sauf la création d'un lieu réel qui télécharge le relief et OpenStreetMap) ;
 3. génère l'icône PenteSim.ico ;
 4. empaquette le lanceur pentesim_app.py + ./web avec PyInstaller (un seul fichier .exe) ;
@@ -32,6 +32,9 @@ VENDOR_FILES = {
     'three.module.js': CDN + 'build/three.module.js',
     'jsm/objects/Sky.js': CDN + 'examples/jsm/objects/Sky.js',
     'jsm/utils/BufferGeometryUtils.js': CDN + 'examples/jsm/utils/BufferGeometryUtils.js',
+    'jsm/csm/CSM.js': CDN + 'examples/jsm/csm/CSM.js',   # ombres en cascade
+    'jsm/csm/CSMFrustum.js': CDN + 'examples/jsm/csm/CSMFrustum.js',
+    'jsm/csm/CSMShader.js': CDN + 'examples/jsm/csm/CSMShader.js',
     'leaflet/leaflet.js': LEAFLET + 'leaflet.js',
     'leaflet/leaflet.css': LEAFLET + 'leaflet.css',
 }
@@ -60,6 +63,7 @@ def make_web():
     with open(os.path.join(WEB, 'PenteSim.html'), 'w', encoding='utf-8', newline='\n') as f:
         f.write(out)
     shutil.copytree(os.path.join(HERE, 'vendor'), os.path.join(WEB, 'vendor'))
+    shutil.copytree(os.path.join(HERE, '..', 'textures'), os.path.join(WEB, 'textures'))   # photos du sol
 
 
 # ---------- icône : silhouette de planeur blanche sur carré orange arrondi ----------
