@@ -10,6 +10,7 @@ Simulateur de planeur radiocommandé de pente et de thermique, directement dans 
 - **Ascendance de pente** calculée à partir du relief, rafales, rotor derrière la crête, **thermiques** qui dérivent avec le vent.
 - **Planeurs** : racer F3F carbone, Le Fish (voltige), MicroMax, Bubble Surfer, planeur de pente 2 m, RES, DLG, aile volante EPP.
 - **Terrains** : colline, falaise de craie au bord de la mer, plaine avec lancer au sandow.
+- **Votre propre pente** : « ＋ Mon lieu réel… » ouvre une carte (satellite, topo ou plan). Cherchez un lieu ou collez des coordonnées copiées depuis Google Maps, cliquez là où vous pilotez, choisissez le vent : le jeu génère le terrain réel (relief, forêts, lacs, mer, routes et bâtiments) en quelques secondes et le garde pour la prochaine fois.
 - **Modes de jeu** : vol libre, course F3F chronométrée, précision d'atterrissage, durée en thermique.
 - **Modes de vol** configurables par planeur (Vitesse / Normal / Thermique), comme sur une radio.
 
@@ -22,7 +23,13 @@ Fonctionne dans Chrome, Edge ou Firefox récents sur ordinateur.
 
 ## Version Windows
 
-[PenteSim.exe](PenteSim.exe) : le même jeu dans sa propre fenêtre, utilisable hors-ligne (F11 = plein écran). Windows SmartScreen peut afficher un avertissement au premier lancement (programme non signé) : « Informations complémentaires » → « Exécuter quand même ».
+[PenteSim.exe](PenteSim.exe) : le même jeu dans sa propre fenêtre, utilisable hors-ligne (F11 = plein écran ; seule la création d'un lieu réel demande internet). Windows SmartScreen peut afficher un avertissement au premier lancement (programme non signé) : « Informations complémentaires » → « Exécuter quand même ».
+
+## Données des lieux réels
+
+- Relief : [Mapzen Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) sur AWS (Copernicus EU-DEM, SRTM, USGS 3DEP, ETOPO1…). Précision d'environ 25 m en Europe : les petites buttes sont adoucies.
+- Forêts, eau, routes et bâtiments : © contributeurs [OpenStreetMap](https://www.openstreetmap.org/copyright), tuiles [OpenFreeMap](https://openfreemap.org/) / OpenMapTiles.
+- Fonds de carte du sélecteur : Esri World Imagery, OpenTopoMap, OpenStreetMap. Recherche de lieux : Nominatim.
 
 ## Développement
 

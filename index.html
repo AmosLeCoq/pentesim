@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>PenteSim RC</title>
-<meta name="description" content="Simulateur de planeur RC de pente et de thermique dans le navigateur : physique réaliste, radio USB ou manette, F3F, falaise au bord de mer, plaine et sandow.">
+<meta name="description" content="Simulateur de planeur RC de pente et de thermique dans le navigateur : physique réaliste, radio USB ou manette, F3F, falaise au bord de mer, plaine et sandow, et votre propre pente générée depuis une carte.">
 <meta property="og:title" content="PenteSim RC — simulateur de planeur de pente">
-<meta property="og:description" content="Entraînez-vous au vol de pente et au thermique avec votre radiocommande branchée en USB : F3F, Le Fish, MicroMax, Bubble Surfer, modes de vol, trois terrains.">
+<meta property="og:description" content="Entraînez-vous au vol de pente et au thermique avec votre radiocommande branchée en USB : F3F, Le Fish, MicroMax, Bubble Surfer, modes de vol, et votre vraie pente générée depuis la carte (relief, forêts, lacs, bâtiments).">
 <meta property="og:type" content="website">
 <link rel="icon" href="favicon.ico">
 <style>
@@ -106,6 +106,23 @@ select{font:inherit;color:var(--text);background:#1b2538;border:1px solid var(--
 .primary{font:inherit;font-weight:700;font-size:16px;color:#1a0d02;background:linear-gradient(180deg,#ff9a4a,#ff7a1a);border:0;border-radius:11px;padding:11px 26px;cursor:pointer;box-shadow:0 6px 20px rgba(255,122,26,.35)}
 .primary:hover{filter:brightness(1.08)}
 kbd{font:11px ui-monospace,Consolas,monospace;background:rgba(255,255,255,.1);border:1px solid var(--line);border-radius:4px;padding:0 4px;color:#dfe7f0}
+.seg button.add{color:var(--acc2)}
+#spotTools label{display:flex;align-items:center;gap:8px;font-size:13px}
+.primary:disabled{opacity:.45;cursor:default;filter:none}
+/* création d'un lieu réel */
+#spotUI{position:fixed;inset:0;z-index:15;display:flex;flex-direction:column;background:#0b1220}
+.sp-bar{display:flex;gap:10px;align-items:center;padding:10px 14px;background:var(--panel2);border-bottom:1px solid var(--line);flex-wrap:wrap}
+.sp-bar .brand{font-size:18px}
+.sp-search{position:relative;flex:1;min-width:240px}
+#spSearch,input.txt{width:100%;font:inherit;color:var(--text);background:#1b2538;border:1px solid var(--line);border-radius:8px;padding:7px 10px}
+#spResults{position:absolute;left:0;right:0;top:calc(100% + 4px);background:var(--panel2);border:1px solid var(--line);border-radius:10px;overflow:hidden;z-index:1200;box-shadow:0 12px 30px rgba(0,0,0,.45)}
+#spResults div{padding:8px 10px;font-size:13px;cursor:pointer;border-top:1px solid var(--line)}
+#spResults div:first-child{border-top:0}
+#spResults div:hover{background:rgba(255,255,255,.07)}
+#spMap{flex:1;min-height:0;background:#1b2538}
+#spPanel{position:absolute;right:14px;bottom:30px;width:min(370px,calc(100vw - 28px));padding:14px;z-index:1100;background:var(--panel2);border:1px solid var(--line);border-radius:14px;box-shadow:0 12px 40px rgba(0,0,0,.45)}
+.sp-foot{display:flex;align-items:center;gap:12px;margin-top:6px;flex-wrap:wrap}
+#spProg{font-size:12px;color:var(--acc2)}
 @media (max-width:640px){#keys{display:none}#tele{min-width:150px}.t-row b{font-size:17px;min-width:50px}}
 </style>
 <script type="importmap">
@@ -157,6 +174,7 @@ kbd{font:11px ui-monospace,Consolas,monospace;background:rgba(255,255,255,.1);bo
         <h3>Terrain</h3>
         <div id="mapList" class="seg"></div>
         <p id="mapHelp" class="help"></p>
+        <div id="spotTools" class="row-btns hidden"></div>
         <h3>Planeur</h3>
         <div id="gliderList" class="cards"></div>
         <h3>Mode</h3>
@@ -236,12 +254,30 @@ kbd{font:11px ui-monospace,Consolas,monospace;background:rgba(255,255,255,.1);bo
     </div>
   </div>
 </div>
+<div id="spotUI" class="hidden">
+  <div class="sp-bar">
+    <div class="brand">Mon lieu réel<small>Choisissez votre pente sur la carte</small></div>
+    <div class="sp-search"><input id="spSearch" type="text" autocomplete="off" placeholder="Rechercher un lieu… ou coller des coordonnées (ex. 45.7725, 2.9640)"><div id="spResults" class="hidden"></div></div>
+    <button class="btn" id="spGo">Chercher</button>
+    <div class="seg" id="spLayers"><button data-v="sat">Satellite</button><button data-v="topo">Topo</button><button data-v="plan">Plan</button></div>
+    <button class="btn" id="spClose">Fermer</button>
+  </div>
+  <div id="spMap"></div>
+  <div id="spPanel">
+    <p class="help" style="margin:0 0 8px">Zoomez sur votre pente puis <b>cliquez à l'endroit où vous vous tenez pour piloter</b>, en haut de la pente. La flèche bleue montre d'où vient le vent.</p>
+    <div id="spInfo" class="status">Aucun point choisi.</div>
+    <div class="field"><label>Vent de <span id="spWindV"></span></label><input type="range" id="spWind" min="0" max="355" step="5"></div>
+    <div class="field"><label>Nom du lieu</label><input type="text" id="spName" class="txt" maxlength="40" autocomplete="off"></div>
+    <div class="sp-foot"><button class="primary" id="spMake" disabled>Générer et voler ▸</button><span id="spProg"></span></div>
+    <p class="help" style="font-size:11px">Relief : Mapzen Terrain Tiles (Copernicus EU-DEM, SRTM, USGS…), précision d'environ 25 m en Europe : les petites buttes sont adoucies. Forêts, lacs et bâtiments : © contributeurs OpenStreetMap.</p>
+  </div>
+</div>
 <div id="loading">Génération du terrain…</div>
 
 <script type="module">
 import * as THREE from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
-import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+import { mergeVertices, mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 // =====================================================================
 //  Outils
@@ -267,7 +303,7 @@ const DEFAULTS = {
   expo: { ail: 30, ele: 30, rud: 20 }, rates: { ail: 100, ele: 100, rud: 100 }, ailRud: 0, stickMode: 2, kbSens: 60,
   pad: { fm: { axis: -1, inv: false }, ail: { axis: 0, inv: false }, ele: { axis: 1, inv: true }, rud: { axis: 3, inv: false }, thr: { axis: 2, inv: false }, launch: { type: 'button', index: 0, dir: 1 }, cal: {} },
   padMaps: {}, padId: '', map: 'colline', fm: {}, fmIdx: 1,
-  best: {}
+  best: {}, spots: []
 };
 function deepMerge(d, s) {
   if (s === undefined) return d;
@@ -362,12 +398,129 @@ const MAPS = {
   falaise: { name: 'Bord de mer', desc: "Falaise de craie de 45 à 55 m au-dessus d'une plage et de la mer. Vent de mer laminaire, aucun thermique sur l'eau.",
     base: baseFalaise, det: detFalaise, edge: edgeF, face: CFACE, water: 0, pilot: [0, -8], target: [6, -60], sea: true, turb: 0.55 },
   plaine: { name: 'Plaine', desc: "Grand terrain plat entre champs et haies : vol thermique, lancer au sandow (ou au javelot pour le DLG).",
-    base: basePlaine, det: detPlaine, edge: null, face: 0, water: -3.5, pilot: [0, 0], target: [12, 45], sea: false, turb: 1 }
+    base: basePlaine, det: detPlaine, edge: null, face: 0, water: -3.5, pilot: [0, 0], target: [12, 45], sea: false, turb: 1, flat: true }
 };
-const MAP = MAPS[S.map] || MAPS.colline;
+
+// =====================================================================
+//  Lieux réels : chaque joueur génère sa propre pente depuis une carte.
+//  Relief : Mapzen Terrain Tiles (AWS, libre, sans clé) · forêts, eau, bâtiments : OpenStreetMap.
+//  Le monde est tourné pour que le vent « face à la pente » vienne de +z, comme sur les autres cartes.
+//  Les données (quelques Mo par lieu) sont rangées dans IndexedDB ; la liste des lieux est dans S.spots.
+// =====================================================================
+const SPOT_FINE_R = 1750, SPOT_COARSE_R = 13100, SPOT_MASK = { half: 1600, res: 4 };
+const COMPASS = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSO', 'SO', 'OSO', 'O', 'ONO', 'NO', 'NNO'];
+const compass = a => COMPASS[Math.round((((a % 360) + 360) % 360) / 22.5) % 16];
+const DB = {};
+function idb() {
+  return DB.p || (DB.p = new Promise((res, rej) => {
+    const r = indexedDB.open('pentesim', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('spots', { keyPath: 'id' });
+    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+  }));
+}
+async function spotTx(mode, fn) {
+  const db = await idb();
+  return new Promise((res, rej) => { const tx = db.transaction('spots', mode), q = fn(tx.objectStore('spots')); tx.oncomplete = () => res(q.result); tx.onerror = () => rej(tx.error); tx.onabort = () => rej(tx.error); });
+}
+const spotGet = id => spotTx('readonly', st => st.get(id));
+const spotPut = rec => spotTx('readwrite', st => st.put(rec));
+const spotDel = id => spotTx('readwrite', st => st.delete(id));
+// grille d'altitudes (pixels Mercator) -> fonction (e, n) en mètres autour du point pilote (e = est, n = nord)
+function gridFn(g) {
+  const W = g.w, H = g.h, D = g.data, inv = 1 / g.mpp, ox = g.ox, oy = g.oy, uM = W - 1.001, vM = H - 1.001;
+  return (e, n) => {
+    let u = ox + e * inv, v = oy - n * inv;
+    u = u < 0 ? 0 : u > uM ? uM : u; v = v < 0 ? 0 : v > vM ? vM : v;
+    const i = u | 0, j = v | 0, fu = u - i, fv = v - j, k = j * W + i;
+    const a = D[k], b = D[k + 1], c = D[k + W], d = D[k + W + 1];
+    return a + (b - a) * fu + (c - a) * fv + (a - b - c + d) * fu * fv;
+  };
+}
+function makeSpotMap(meta, sp) {
+  const az = meta.windFrom * DEG, fe = Math.sin(az), fn = Math.cos(az), alt0 = sp.alt0;
+  // repère du jeu : +z = vers le vent (face à la pente), +x = gauche du pilote. (x, z) <-> (e, n) est sa propre inverse.
+  const toLocal = (e, n) => [-fn * e + fe * n, fe * e + fn * n];
+  const F = gridFn(sp.fine), C = gridFn(sp.coarse), RF = SPOT_FINE_R - 60, RB = RF - 200, WL = sp.sea ? -alt0 : -1e5;
+  function base(x, z) {
+    const e = -fn * x + fe * z, n = fe * x + fn * z, r2 = e * e + n * n;
+    let h;
+    if (r2 < RB * RB) h = F(e, n) - alt0;
+    else { const r = Math.sqrt(r2); h = r >= RF ? C(e, n) - alt0 : lerp(F(e, n), C(e, n), sm01((r - RB) / (RF - RB))) - alt0; }
+    // au bord de la mer, le relief est bruité autour de 0 m : sous le trait de côte d'OSM, on le passe sous l'eau
+    if (sp.sea && h > WL - 0.8 && h < WL + 4 && clsEN(e, n) === 13) h = WL - 0.8;
+    return h;
+  }
+  let tx = 4, tz = -50;
+  function det(x, z) {
+    const keep = sm01((Math.hypot(x, z) - 25) / 60) * sm01((Math.hypot(x - tx, z - tz) - 20) / 40);
+    return base(x, z) + (0.25 + 0.75 * keep) * fbm(x * 0.04 + 1.7, z * 0.04 - 3.1, 3) * 0.7;
+  }
+  // occupation du sol (grille de 4 m autour du pilote, de 40 m au loin) :
+  // 0 prairie, 1 forêt, 4 bâtiment, 5 sable, 6 rocher, 7 glacier, 8 cultures, 9 eau, 10 route, 11 chemin, 12 zone bâtie
+  const M = sp.mask, FM = sp.far;
+  function clsEN(e, n) {
+    let u = (e + M.half) / M.res, v = (M.half - n) / M.res;
+    if (u >= 0 && v >= 0 && u < M.n && v < M.n) return M.cls[(v | 0) * M.n + (u | 0)];
+    u = (e + FM.half) / FM.res; v = (FM.half - n) / FM.res;
+    return u >= 0 && v >= 0 && u < FM.n && v < FM.n ? FM.cls[(v | 0) * FM.n + (u | 0)] : 0;
+  }
+  const cls = (x, z) => clsEN(-fn * x + fe * z, fe * x + fn * z);
+  const waterAt = (x, z) => cls(x, z) === 9 ? det(x, z) + 0.3 : WL;   // lacs et rivières : la surface suit le relief (plat sur un lac)
+  // ligne de crête : pour chaque x, endroit où le terrain commence à plonger vers +z
+  const prof = new Float32Array(141), sAt = k => (prof[k - 2] - prof[k + 2]) / 20;
+  function crestAt(x, zc) {
+    for (let k = 0; k < 141; k++) prof[k] = base(x, -300 + 5 * k);
+    let best = -1, bw = 0;
+    for (let k = 2; k < 139; k++) { const z = -300 + 5 * k, w = sAt(k) * Math.exp(-(((z - zc) / 220) ** 2)); if (w > bw) { bw = w; best = k; } }
+    if (best < 0 || sAt(best) < 0.14) return null;
+    const smax = sAt(best);
+    let k0 = best; while (k0 > 2 && sAt(k0 - 1) > 0.3 * smax) k0--;
+    let k1 = best; while (k1 < 138 && sAt(k1 + 1) > 0.3 * smax) k1++;
+    return { z: -300 + 5 * k0, face: 5 * (k1 - k0), drop: prof[k0] - prof[k1] };
+  }
+  const c0 = crestAt(0, 0);
+  let edge = null, face = 0, drop = 0;
+  if (c0) {
+    // pilote en plein versant (la pente continue au-dessus de lui) : la « crête » utile est ramenée près de lui
+    const Z = new Float32Array(101), z0 = clamp(c0.z, -60, 250); Z[50] = z0;
+    for (const dir of [1, -1]) { let zc = z0; for (let i = 1; i <= 50; i++) { const c = crestAt(dir * i * 20, zc); if (c && Math.abs(c.z - zc) < 80) zc = clamp(c.z, -80, 260); Z[50 + dir * i] = zc; } }
+    const Zs = Z.map((_, i) => { let s = 0, n = 0; for (let j = -3; j <= 3; j++) { const k = i + j; if (k >= 0 && k <= 100) { s += Z[k]; n++; } } return s / n; });
+    edge = x => { const u = clamp((x + 1000) / 20, 0, 99.999), i = u | 0; return lerp(Zs[i], Zs[i + 1], u - i); };
+    face = clamp(c0.face - (z0 - c0.z), 25, 400);
+    let lo = base(0, 0); for (let z = 0; z <= 600; z += 10) lo = Math.min(lo, base(0, z)); drop = Math.round(base(0, 0) - lo);   // dénivelé devant le pilote
+  }
+  // cible d'atterrissage : coin plat et dégagé, derrière la crête (ou devant le pilote sur terrain plat)
+  const want = edge ? [4, Math.min(-35, edge(0) - 45)] : [12, 45];
+  let bc = 1e9; [tx, tz] = want;
+  for (let x = -90; x <= 90; x += 6) for (let z = want[1] - 90; z <= want[1] + 90; z += 6) {
+    if (Math.hypot(x, z) < 24 || (edge && z > edge(x) - 12)) continue;
+    const c = cls(x, z); if (c === 1 || c === 4 || c === 6 || c === 7 || c === 9 || c === 10 || c === 12 || c === 13) continue;
+    let sl = 0; for (const e of [5, 13]) sl = Math.max(sl, Math.hypot(base(x + e, z) - base(x - e, z), base(x, z + e) - base(x, z - e)) / (2 * e));
+    const cost = sl * 600 + Math.hypot(x - want[0], z - want[1]);
+    if (cost < bc) { bc = cost; tx = x; tz = z; }
+  }
+  const where = `${meta.lat.toFixed(5)}, ${meta.lon.toFixed(5)}`;
+  return {
+    name: meta.name, real: true, flat: !edge, base, det, edge, face, water: WL, pilot: [0, 0], target: [tx, tz], sea: sp.sea, turb: 1,
+    cls, waterAt, toLocal, alt0, windFrom: meta.windFrom, lakes: sp.lakes, buildings: sp.buildings,
+    elMax: clamp(90 - Math.abs(meta.lat - 18 * Math.sign(meta.lat)), 25, 78), south: meta.lat < 0,
+    cloudBase: Math.max(1050, sp.hiMax - alt0 + 250),
+    desc: `Lieu réel (${where}) · sol à ${Math.round(alt0)} m · ` + (edge ? `pente orientée ${compass(meta.windFrom)} (${Math.round(meta.windFrom)}°), ≈ ${drop} m de dénivelé.` : 'terrain plat : thermique et sandow.') +
+      ' Relief : Mapzen Terrain Tiles (Copernicus EU-DEM, SRTM, USGS…) · forêts, eau et bâtiments : © contributeurs OpenStreetMap.'
+  };
+}
+let SPOT = null;
+if (S.map.startsWith('spot:')) {
+  const meta = (S.spots || []).find(m => 'spot:' + m.id === S.map);
+  let gone = !meta;
+  try { if (meta) { const data = await spotGet(meta.id); if (data && data.v === 2) SPOT = { meta, data }; else gone = true; } } catch (e) { console.warn('Lieu illisible', e); }
+  if (!SPOT) { if (gone && meta) S.spots = S.spots.filter(m => m !== meta); S.map = 'colline'; save(); }   // données effacées par le navigateur : on retire le lieu de la liste
+}
+const MAP = SPOT ? makeSpotMap(SPOT.meta, SPOT.data) : (MAPS[S.map] || MAPS.colline);
 const PILOT = new V3(MAP.pilot[0], 0, MAP.pilot[1]);
 const TARGET = { x: MAP.target[0], z: MAP.target[1] };
 const WATER = MAP.water;
+const waterLevel = MAP.waterAt || (() => WATER);
 function baseHeight(x, z) { return MAP.base(x, z); }
 function height(x, z) { return MAP.det(x, z); }
 // champs de la plaine : parcelles irrégulières (type 0 prairie, 1 blé, 2 labour, 3 jeune culture)
@@ -434,7 +587,7 @@ function windBase(x, y, z) {
 // Les bulles se déclenchent dans la zone de vol, qu'il y ait du vent ou non. Par vent fort elles naissent
 // plus en amont, puis dérivent vers la pente. Leur force suit le soleil (fortes en milieu de journée).
 const TH = { list: [], N: 12 };
-function sunFactor() { const el = 62 * Math.sin(Math.PI * (S.hour - 6) / 14); return 0.15 + 0.85 * sm01((el - 8) / 30); }
+function sunFactor() { const el = (MAP.elMax || 62) * Math.sin(Math.PI * (S.hour - 6) / 14); return 0.15 + 0.85 * sm01((el - 8) / 30); }
 function thermalSpawn(initial) {
   const r = Math.random, up = Math.min(1, S.wind / 6) * 250;
   let x, z;
@@ -445,8 +598,8 @@ function thermalSpawn(initial) {
       const cx = PILOT.x - WIND.dx * up, cz = PILOT.z + (MAP.edge ? 166 : 60) - WIND.dz * up, a = r() * Math.PI * 2, d = 40 + Math.sqrt(r()) * 550;
       x = cx + Math.cos(a) * d; z = cz + Math.sin(a) * d * 0.8;
     }
-    if (baseHeight(x, z) > WATER + 1.5) break;   // pas de thermique au-dessus de l'eau
-    if (MAP.sea) { z = Math.min(z, -60 - r() * 300); if (baseHeight(x, z) > WATER + 1.5) break; }
+    if (baseHeight(x, z) > waterLevel(x, z) + 1.5) break;   // pas de thermique au-dessus de l'eau
+    if (MAP.sea && !MAP.real) { z = Math.min(z, -60 - r() * 300); if (baseHeight(x, z) > WATER + 1.5) break; }
   }
   const life = 150 + r() * 200;
   return { x, z, R: 20 + r() * 25, w: 0.9 + r() * 2.2, age: initial ? r() * life * 0.8 : 0, life, top: 300 + r() * 600, g: baseHeight(x, z) };
@@ -1219,8 +1372,9 @@ class Glider {
         _M.y += -hx * _fc.z; _M.z += hx * _fc.y - hy * _fc.x;
       }
     }
-    if (pos.y < WATER + 0.05 && height(pos.x, pos.z) < WATER) {   // à l'eau !
-      _Fw.y += this.mass * G * clamp((WATER + 0.05 - pos.y) * 25, 0, 1.6); _Fw.addScaledVector(this.vel, -this.mass * 4);
+    const wl = waterLevel(pos.x, pos.z);
+    if (pos.y < wl + 0.05 && height(pos.x, pos.z) < wl) {   // à l'eau !
+      _Fw.y += this.mass * G * clamp((wl + 0.05 - pos.y) * 25, 0, 1.6); _Fw.addScaledVector(this.vel, -this.mass * 4);
       this.w.multiplyScalar(0.97); this.onGround = true;
       if (!this.crashed) { this.crashed = true; this.inWater = true; this.crashInfo = this.vel.length(); }
     }
@@ -1309,8 +1463,11 @@ scene.fog = new THREE.Fog(0xb8cde0, 1800, 9500);
 const SUN_DIR = new V3();
 function setSun() {
   const hour = S.hour, ph = Math.PI * (hour - 6) / 14;
-  const el = Math.max(2, 62 * Math.sin(Math.PI * (hour - 6) / 14)) * DEG;
-  SUN_DIR.set(Math.cos(ph) * Math.cos(el), Math.sin(el), -Math.sin(ph) * Math.cos(el)).normalize();
+  const el = Math.max(2, (MAP.elMax || 62) * Math.sin(ph)) * DEG;
+  if (MAP.real) {   // lieu réel : le soleil se lève à l'est et passe au sud (au nord dans l'hémisphère sud)
+    const a = (MAP.south ? 90 - 15 * (hour - 6) : 90 + 15 * (hour - 6)) * DEG, [x, z] = MAP.toLocal(Math.sin(a), Math.cos(a));
+    SUN_DIR.set(x * Math.cos(el), Math.sin(el), z * Math.cos(el)).normalize();
+  } else SUN_DIR.set(Math.cos(ph) * Math.cos(el), Math.sin(el), -Math.sin(ph) * Math.cos(el)).normalize();
   for (const s of [sky, envSky]) {
     const u = s.material.uniforms;
     u.turbidity.value = 5; u.rayleigh.value = 1.4 + (1 - Math.sin(el)) * 1.2; u.mieCoefficient.value = 0.004; u.mieDirectionalG.value = 0.86;
@@ -1326,8 +1483,39 @@ function setSun() {
 }
 
 // --------- Monde ---------
-function terrainColor(x, z, h, slope, out) {
+// lieu réel : couleurs d'après l'occupation du sol OpenStreetMap et l'altitude vraie (alpages, rochers, neige)
+function realColor(x, z, h, slope, out) {
+  const alt = h + MAP.alt0;
   const n1 = vnoise(x * 0.05, z * 0.05) * 0.5 + fbm(x * 0.012 + 3, z * 0.012 - 1, 2) * 0.5;
+  const n2 = fbm(x * 0.003 + 9, z * 0.003 + 4, 2);
+  let r = 0.30 + 0.05 * n1 + 0.05 * n2, g = 0.42 + 0.05 * n1 + 0.02 * n2, b = 0.16 + 0.025 * n1;
+  const dry = sm01(n2 * 2.2 + 0.1) * 0.6; r += dry * 0.16; g += dry * 0.07; b += dry * 0.03;
+  const alp = sm01((alt - 1750 - 150 * n2) / 500) * 0.6; r = lerp(r, 0.45 + 0.05 * n1, alp); g = lerp(g, 0.46 + 0.04 * n1, alp); b = lerp(b, 0.25, alp);
+  const c = MAP.cls(x, z);
+  if (c === 8) {   // cultures : parcelles
+    const f = fieldAt(x, z), row = 0.5 + 0.5 * Math.sin(f.fx * 1.6);
+    const C = [[r, g, b], [0.78 + 0.05 * n1, 0.67 + 0.04 * n1, 0.36], [0.45 + 0.05 * row, 0.36 + 0.04 * row, 0.25 + 0.03 * row], [0.40 + 0.04 * row, 0.56 + 0.05 * row, 0.22]][f.type];
+    r = lerp(r, C[0], 0.8); g = lerp(g, C[1], 0.8); b = lerp(b, C[2], 0.8);
+  } else if (c >= 1 && c <= 3) { r = lerp(r, 0.15 + 0.03 * n1, 0.75); g = lerp(g, 0.24 + 0.03 * n1, 0.75); b = lerp(b, 0.10, 0.75); }   // sous-bois
+  else if (c === 4) { r = 0.52; g = 0.50; b = 0.47; }
+  else if (c === 5) { r = 0.78 + 0.03 * n1; g = 0.67 + 0.03 * n1; b = 0.48; }
+  else if (c === 7) { r = 0.90; g = 0.94; b = 0.98; }
+  else if (c === 9 || c === 13) { r = 0.13; g = 0.27; b = 0.34; }   // eau (visible là où aucun plan d'eau n'est posé : rivières, lacs lointains)
+  else if (c === 10) { r = 0.42 + 0.03 * n1; g = 0.41 + 0.03 * n1; b = 0.39; }
+  else if (c === 11) { r = 0.58 + 0.03 * n1; g = 0.52 + 0.03 * n1; b = 0.40; }
+  else if (c === 12) { r = lerp(r, 0.50, 0.45); g = lerp(g, 0.50, 0.45); b = lerp(b, 0.44, 0.45); }
+  const rk = c === 6 ? 0.9 : clamp(sm01((slope - 0.85) / 0.5) + sm01((alt - 2350 - 200 * n1) / 400) * 0.85, 0, 1);
+  r = lerp(r, 0.47 + 0.05 * n1, rk); g = lerp(g, 0.45 + 0.05 * n1, rk); b = lerp(b, 0.42 + 0.04 * n1, rk);
+  if (MAP.sea) { const sand = (1 - sm01((h - WATER - 1.8) / 1.5)) * 0.85; r = lerp(r, 0.78, sand); g = lerp(g, 0.68, sand); b = lerp(b, 0.50, sand); }
+  const snow = sm01((alt - 2950 - 150 * n1) / 200) * (1 - sm01((slope - 1.0) / 0.4));
+  r = lerp(r, 0.93, snow); g = lerp(g, 0.95, snow); b = lerp(b, 0.98, snow);
+  const dl = Math.hypot(x - TARGET.x, (z - TARGET.z) * 0.8), mown = (1 - sm01((dl - 26) / 10)) * 0.5;
+  r += mown * 0.04; g += mown * 0.09; b += mown * 0.02;
+  out.setRGB(clamp(r * 1.18, 0, 1), clamp(g * 1.18, 0, 1), clamp(b * 1.18, 0, 1), THREE.SRGBColorSpace);
+}
+function terrainColor(x, z, h, slope, out) {
+  if (MAP.real) return realColor(x, z, h, slope, out);
+  const n1 =vnoise(x * 0.05, z * 0.05) * 0.5 + fbm(x * 0.012 + 3, z * 0.012 - 1, 2) * 0.5;
   const n2 = fbm(x * 0.003 + 9, z * 0.003 + 4, 2);
   let r = 0.30 + 0.05 * n1 + 0.05 * n2, g = 0.42 + 0.05 * n1 + 0.02 * n2, b = 0.16 + 0.025 * n1;
   const dry = sm01(n2 * 2.2 + 0.1) * 0.6; r += dry * 0.16; g += dry * 0.07; b += dry * 0.03;
@@ -1364,6 +1552,10 @@ function makeGrassTexture() {
   t.anisotropy = renderer.capabilities.getMaxAnisotropy(); return t;
 }
 function treeOK(x, z, r) {
+  if (MAP.real) {   // lieu réel : les arbres sont là où OpenStreetMap indique un bois ou une haie
+    const c = MAP.cls(x, z);
+    return c >= 1 && c <= 3 && Math.hypot(x - PILOT.x, z - PILOT.z) > 25 && Math.hypot(x - TARGET.x, z - TARGET.z) > 24;
+  }
   if (MAP === MAPS.plaine) {   // haies le long des champs et bosquets, terrain dégagé autour du pilote
     if (Math.hypot(x - PILOT.x, z - PILOT.z) < 240) return false;
     const f = fieldAt(x, z);
@@ -1423,6 +1615,29 @@ function groundRing(cx, cz, r0, r1, color, seg = 96) {
   const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color, roughness: 0.8, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2 }));
   m.receiveShadow = true; return m;
 }
+// lieu réel : plans d'eau (au niveau mesuré sur le relief) et bâtiments OpenStreetMap
+function addRealFeatures(wmat) {
+  const ring = f => { const p = []; for (let i = 0; i < f.length; i += 2) { const [x, z] = MAP.toLocal(f[i], f[i + 1]); p.push(new THREE.Vector2(x, -z)); } return p; };
+  const lg = [];
+  for (const lk of MAP.lakes) {
+    const o = ring(lk.outer); if (o.length < 3) continue;
+    const sh = new THREE.Shape(o);
+    for (const h of lk.holes) { const p = ring(h); if (p.length > 2) sh.holes.push(new THREE.Path(p)); }
+    const g = new THREE.ShapeGeometry(sh); g.rotateX(-Math.PI / 2); g.translate(0, lk.level - MAP.alt0, 0); lg.push(g);
+  }
+  if (lg.length) { const m = new THREE.Mesh(mergeGeometries(lg), wmat); lg.forEach(g => g.dispose()); m.receiveShadow = true; scene.add(m); }
+  const geos = [];
+  for (const b of MAP.buildings) {
+    const p = ring(b.ring); if (p.length < 3) continue;
+    const g = new THREE.ExtrudeGeometry(new THREE.Shape(p), { depth: b.h, bevelEnabled: false, curveSegments: 1 });
+    g.rotateX(-Math.PI / 2); g.translate(0, b.base - MAP.alt0 - 0.5 + (b.minH || 0), 0); geos.push(g);
+  }
+  if (geos.length) {
+    const g = mergeGeometries(geos); geos.forEach(x => x.dispose());
+    const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: 0xd9d1c3, roughness: 0.85 }));
+    m.castShadow = m.receiveShadow = true; scene.add(m);
+  }
+}
 const world = {};
 function buildWorld() {
   const grass = makeGrassTexture();
@@ -1431,15 +1646,20 @@ function buildWorld() {
   const waterSz = MAP.sea ? 40000 : 9000, wn = makeWaterNormals();
   wn.repeat.set(waterSz / 45, waterSz / 45);
   const water = new THREE.Mesh(new THREE.PlaneGeometry(waterSz, waterSz), new THREE.MeshStandardMaterial({ color: MAP.sea ? 0x1f5470 : 0x24506e, roughness: 0.12, metalness: 0.1, normalMap: wn, normalScale: new THREE.Vector2(0.22, 0.22) }));
-  water.rotation.x = -Math.PI / 2; water.position.set(0, WATER, MAP.sea ? 12000 : 1500); scene.add(water); world.water = water;
+  water.rotation.x = -Math.PI / 2; water.position.set(0, WATER, MAP.real ? 0 : MAP.sea ? 12000 : 1500); scene.add(water); world.water = water;
+  water.visible = !MAP.real || MAP.sea;
+  if (MAP.real) addRealFeatures(water.material);
   // arbres
-  const r = rng(42), count = HQ ? 2600 : 900, trees = [];
+  const r = rng(42), count = MAP.real ? (HQ ? 16000 : 5000) : HQ ? 2600 : 900, trees = [];
   for (let tries = 0; trees.length < count && tries < count * 14; tries++) {
     const x = (r() - 0.5) * 1950, z = -880 + r() * 1960;
     if (!treeOK(x, z, r)) continue;
-    const h = height(x, z); if (h < WATER + 1.5) continue;
+    if (MAP.real && r() > Math.max(0.3, 1 - Math.hypot(x, z) / 1300)) continue;   // forêts plus denses près du pilote
+    const h = height(x, z); if (h < waterLevel(x, z) + 1.5) continue;
     const e = 2, sl = Math.hypot(height(x + e, z) - height(x - e, z), height(x, z + e) - height(x, z - e)) / (2 * e); if (sl > 0.75) continue;
-    trees.push({ x, z, h, s: 0.7 + r() * 0.7, t: r() < 0.55 ? 0 : 1, c: r(), a: r() * 6.28 });
+    const s = 0.7 + r() * 0.7; let t = r() < 0.55 ? 0 : 1;
+    if (MAP.real) { const c = MAP.cls(x, z); t = c === 2 ? 0 : c === 3 ? 1 : r() < 0.25 + 0.6 * sm01((h + MAP.alt0 - 700) / 900) ? 0 : 1; }
+    trees.push({ x, z, h, s: MAP.real ? s * 1.35 : s, t, c: r(), a: r() * 6.28 });
   }
   const trunkG = new THREE.CylinderGeometry(0.22, 0.34, 2.6, 6); trunkG.translate(0, 1.3, 0);
   const coneG = new THREE.ConeGeometry(2.3, 7.5, 7); coneG.translate(0, 2.2 + 3.75, 0);
@@ -1482,7 +1702,7 @@ function buildWorld() {
     const p = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 7, 8), new THREE.MeshStandardMaterial({ color: 0xdddddd })); p.position.set(bx, h0 + 3.5, z0); f3f.add(p);
     const fl = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 0.9), new THREE.MeshStandardMaterial({ color: col, side: THREE.DoubleSide })); fl.rotation.y = Math.PI / 2; fl.position.set(bx, h0 + 6.4, z0 + 0.7); f3f.add(fl);
     const pl = new THREE.Mesh(new THREE.PlaneGeometry(300, 240), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.07, side: THREE.DoubleSide, depthWrite: false }));
-    pl.rotation.y = Math.PI / 2; pl.position.set(bx, 90, z0 + 140); f3f.add(pl);
+    pl.rotation.y = Math.PI / 2; pl.position.set(bx, PILOT.y + 12, z0 + 140); f3f.add(pl);
   }
   scene.add(f3f); world.f3f = f3f;
   // nuages
@@ -1494,7 +1714,7 @@ function buildWorld() {
   const cmat2 = new THREE.SpriteMaterial({ map: ct, transparent: true, depthWrite: false, fog: false, opacity: 0.8, color: 0xc9d2dc });
   const clouds = new THREE.Group(), cr = rng(11);
   for (let i = 0; i < 36; i++) {
-    const x0 = (cr() - 0.5) * 13000, z0 = (cr() - 0.5) * 13000 + 1200, y0 = 1050 + cr() * 500, n = 5 + (cr() * 7 | 0);
+    const x0 = (cr() - 0.5) * 13000, z0 = (cr() - 0.5) * 13000 + 1200, y0 = (MAP.cloudBase || 1050) + cr() * 500, n = 5 + (cr() * 7 | 0);
     for (let j = 0; j < n; j++) {
       const s = new THREE.Sprite(j < 2 ? cmat2 : cmat), sz = 260 + cr() * 420;
       s.position.set(x0 + (cr() - 0.5) * 520, y0 + (j < 2 ? -40 : cr() * 160), z0 + (cr() - 0.5) * 360); s.scale.set(sz, sz * 0.62, 1); clouds.add(s);
@@ -1603,7 +1823,8 @@ function updateInput(dt) {
 }
 addEventListener('keydown', e => {
   const tag = e.target && e.target.tagName;
-  if (tag === 'SELECT') return;
+  if (!$('spotUI').classList.contains('hidden')) { if (e.code === 'Escape') closeSpotUI(); return; }   // carte de création d'un lieu ouverte
+  if (tag === 'SELECT' || (tag === 'INPUT' && e.target.type === 'text')) return;
   // version .exe : F11 = plein écran de la fenêtre (dans un navigateur, F11 garde son rôle habituel)
   if (e.code === 'F11' && window.pywebview && window.pywebview.api) { e.preventDefault(); window.pywebview.api.toggle_fullscreen(); return; }
   if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space'].includes(e.code)) e.preventDefault();
@@ -1741,7 +1962,7 @@ function launch() {
   if (S.mode === 'thermique') {
     glider.pos.copy(PILOT_EYE).addScaledVector(f, 40); glider.pos.y += 120;
     quatFromFwd(f, glider.q); glider.vel.copy(f).multiplyScalar(glider.trimV);
-  } else if (MAP === MAPS.plaine && def.launch !== 'dlg') {   // sandow (hi-start) : élastique + fil ancrés à 175 m face au vent
+  } else if (MAP.flat && def.launch !== 'dlg') {   // sandow (hi-start) : élastique + fil ancrés à 175 m face au vent
     const dir = f.clone(); dir.y = 0.06; quatFromFwd(dir, glider.q); glider.vel.copy(f).multiplyScalar(5);
     const anchor = PILOT.clone().addScaledVector(f, 175); anchor.y = height(anchor.x, anchor.z) + 0.3;
     glider.tow = { anchor, L0: 115, k: 3.5 * Math.min(1, 8.5 / glider.trimV) * glider.mass * G / 60, hx: 0.6 * glider.c0 };   // élastique adapté à la charge alaire
@@ -1772,7 +1993,7 @@ function toggleMotor() {
   if (!glider.def.motor || GAME.state !== 'flying') return;
   glider.motorOn = !glider.motorOn;
 }
-function bestKey() { return S.mode + ':' + glider.def.id + (S.mode === 'f3f' ? ':' + S.ballast : ''); }
+function bestKey() { return (S.map !== 'colline' ? S.map + '|' : '') + S.mode + ':' + glider.def.id + (S.mode === 'f3f' ? ':' + S.ballast : ''); }
 function f3fUpdate(prevX, x, tPrev, tNow) {
   const A = 50, B = -50;
   const tc = b => tPrev + (b - prevX) / ((x - prevX) || 1e-6) * (tNow - tPrev);
@@ -1934,11 +2155,16 @@ function buildMenu() {
     el.onclick = () => { S.glider = d.id; save(); syncCards(); setGlider(d.id); };
     gl.appendChild(el);
   });
-  Object.entries(MAPS).forEach(([k, m]) => {
-    const b = document.createElement('button'); b.textContent = m.name; b.dataset.v = k;
-    b.onclick = () => { if (k === S.map) return; S.map = k; save(); $('loading').textContent = 'Chargement de la carte « ' + m.name + ' »…'; $('loading').classList.remove('hidden'); setTimeout(() => location.reload(), 50); };
+  const mapBtn = (k, name) => {
+    const b = document.createElement('button'); b.textContent = name; b.dataset.v = k;
+    b.onclick = () => { if (k === S.map) return; S.map = k; save(); $('loading').textContent = 'Chargement de la carte « ' + name.replace(/^📍 /, '') + ' »…'; $('loading').classList.remove('hidden'); setTimeout(() => location.reload(), 50); };
     $('mapList').appendChild(b);
-  });
+  };
+  Object.entries(MAPS).forEach(([k, m]) => mapBtn(k, m.name));
+  S.spots.forEach(sp => mapBtn('spot:' + sp.id, '📍 ' + sp.name));
+  const add = document.createElement('button'); add.className = 'add'; add.textContent = '＋ Mon lieu réel…'; add.onclick = openSpotUI; $('mapList').appendChild(add);
+  buildSpotTools();
+  initSpotUI();
   const ml = $('modeList');
   Object.entries(MODES).forEach(([k, m]) => {
     const b = document.createElement('button'); b.textContent = m.name; b.dataset.v = k;
@@ -1959,7 +2185,7 @@ function buildMenu() {
   };
   R('ballast', () => S.ballast, v => S.ballast = v, v => v ? `+${v} % (${(glider ? glider.def.mass * v / 100 * 1000 : 0).toFixed(0)} g)` : 'aucun', () => setGlider(S.glider));
   R('windR', () => S.wind, v => S.wind = v, v => `${v} m/s · ${(v * 3.6).toFixed(0)} km/h`, () => thermalsInit());
-  R('windDir', () => S.windDir, v => S.windDir = v, v => v === 0 ? 'face à la pente' : v > 0 ? `${v}° de droite` : `${-v}° de gauche`, () => { updateWindDir(); if (GAME.state === 'hand') placeHand(); });
+  R('windDir', () => S.windDir, v => S.windDir = v, v => (v === 0 ? 'face à la pente' : v > 0 ? `${v}° de droite` : `${-v}° de gauche`) + (MAP.real ? ' · vent de ' + compass(MAP.windFrom + v) : ''), () => { updateWindDir(); if (GAME.state === 'hand') placeHand(); });
   R('turb', () => S.turb, v => S.turb = v, v => v + ' %');
   R('hour', () => S.hour, v => S.hour = v, v => `${Math.floor(v)}h${String(Math.round((v % 1) * 60)).padStart(2, '0')}`, () => setSun());
   R('thStr', () => S.thermalStr, v => S.thermalStr = v, v => '×' + v.toFixed(1));
@@ -2019,7 +2245,7 @@ function buildFmTable() {
 }
 function syncSegs() {
   document.querySelectorAll('#modeList button').forEach(b => b.classList.toggle('on', b.dataset.v === S.mode));
-  document.querySelectorAll('#mapList button').forEach(b => b.classList.toggle('on', b.dataset.v === (MAPS[S.map] ? S.map : 'colline')));
+  document.querySelectorAll('#mapList button').forEach(b => b.classList.toggle('on', b.dataset.v === (SPOT || MAPS[S.map] ? S.map : 'colline')));
   $('mapHelp').textContent = MAP.desc;
   $('modeHelp').textContent = MODES[S.mode].help;
   document.querySelectorAll('#camSeg button').forEach(b => b.classList.toggle('on', b.dataset.v === S.cam));
@@ -2028,6 +2254,344 @@ function syncSegs() {
   world.f3f && (world.f3f.visible = S.mode === 'f3f');
 }
 function syncInputs() { document.querySelectorAll('input').forEach(el => el._sync && el._sync()); updateWindDir(); }
+
+// ---- lieux réels : réglages du lieu actif (direction du vent, suppression) ----
+function buildSpotTools() {
+  const box = $('spotTools'); box.innerHTML = '';
+  box.classList.toggle('hidden', !SPOT);
+  if (!SPOT) return;
+  const meta = SPOT.meta, sel = document.createElement('select'), dirs = COMPASS.map((c, i) => [i * 22.5, c]);
+  if (!dirs.some(d => d[0] === meta.windFrom)) dirs.push([meta.windFrom, compass(meta.windFrom)]);
+  dirs.sort((a, b) => a[0] - b[0]).forEach(([a, c]) => { const o = document.createElement('option'); o.value = a; o.textContent = `${c} (${Math.round(a)}°)`; o.selected = a === meta.windFrom; sel.appendChild(o); });
+  sel.onchange = () => { meta.windFrom = +sel.value; save(); $('loading').textContent = 'Rotation du terrain…'; $('loading').classList.remove('hidden'); setTimeout(() => location.reload(), 50); };
+  const lab = document.createElement('label'); lab.textContent = 'Vent dominant de'; lab.appendChild(sel); box.appendChild(lab);
+  const del = document.createElement('button'); del.className = 'btn'; del.textContent = 'Supprimer ce lieu';
+  del.onclick = async () => {
+    if (!del.classList.contains('det')) { del.classList.add('det'); del.textContent = 'Confirmer la suppression'; return; }
+    try { await spotDel(meta.id); } catch (e) { }
+    S.spots = S.spots.filter(s => s.id !== meta.id); S.map = 'colline'; save(); location.reload();
+  };
+  box.appendChild(del);
+}
+
+// ---- lieux réels : carte de sélection, téléchargement du relief et d'OpenStreetMap, rangement ----
+const LEAFLET = 'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/';
+const TERRAIN_URL = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/';
+const SP = { map: null, pt: null, marker: null, arrow: null, windFrom: 270, probe: null, busy: false, req: 0, tiles: new Map(), layers: null };
+function loadLeaflet() {
+  if (window.L) return Promise.resolve();
+  return SP.ll || (SP.ll = new Promise((res, rej) => {
+    const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = LEAFLET + 'leaflet.css'; document.head.appendChild(css);
+    const s = document.createElement('script'); s.src = LEAFLET + 'leaflet.js'; s.onload = res; s.onerror = () => { SP.ll = null; rej(new Error('carte')); }; document.head.appendChild(s);
+  }));
+}
+const lonLatPx = (lon, lat, z) => { const s = 256 * 2 ** z, r = lat * DEG; return [(lon + 180) / 360 * s, (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * s]; };
+const mppAt = (lat, z) => 156543.03392 * Math.cos(lat * DEG) / 2 ** z;
+const fineZoom = lat => clamp(Math.round(Math.log2(156543.03392 * Math.cos(lat * DEG) / 7)), 12, 15);
+const coarseZoom = lat => clamp(Math.round(Math.log2(156543.03392 * Math.cos(lat * DEG) / 100)), 8, 11);
+function demTile(z, x, y) {   // tuile « terrarium » : altitude = R*256 + G + B/256 - 32768
+  const k = z + '/' + x + '/' + y;
+  if (!SP.tiles.has(k)) SP.tiles.set(k, (async () => {
+    const r = await fetch(TERRAIN_URL + k + '.png'); if (!r.ok) throw new Error('relief ' + r.status);
+    const bmp = await createImageBitmap(await r.blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
+    const c = document.createElement('canvas'); c.width = c.height = 256;
+    const ctx = c.getContext('2d', { willReadFrequently: true }); ctx.drawImage(bmp, 0, 0);
+    const d = ctx.getImageData(0, 0, 256, 256).data, out = new Float32Array(65536);
+    for (let i = 0; i < 65536; i++) out[i] = d[i * 4] * 256 + d[i * 4 + 1] + d[i * 4 + 2] / 256 - 32768;
+    return out;
+  })().catch(e => { SP.tiles.delete(k); throw e; }));
+  return SP.tiles.get(k);
+}
+async function fetchGrid(lat, lon, z, R, tick) {   // mosaïque d'altitudes couvrant un rayon R (m) autour du point
+  const mpp = mppAt(lat, z), [cpx, cpy] = lonLatPx(lon, lat, z), Rp = R / mpp + 2, n2 = 2 ** z;
+  const x0 = Math.floor(cpx - Rp), x1 = Math.ceil(cpx + Rp), y0 = Math.floor(cpy - Rp), y1 = Math.ceil(cpy + Rp);
+  const W = x1 - x0 + 1, H = y1 - y0 + 1, data = new Float32Array(W * H), jobs = [];
+  for (let ty = Math.floor(y0 / 256); ty <= Math.floor(y1 / 256); ty++) for (let tx = Math.floor(x0 / 256); tx <= Math.floor(x1 / 256); tx++) {
+    jobs.push(demTile(z, ((tx % n2) + n2) % n2, clamp(ty, 0, n2 - 1)).then(t => {
+      const gx0 = Math.max(x0, tx * 256), gx1 = Math.min(x1, tx * 256 + 255), gy0 = Math.max(y0, ty * 256), gy1 = Math.min(y1, ty * 256 + 255);
+      for (let gy = gy0; gy <= gy1; gy++) { const src = (gy - ty * 256) * 256 - tx * 256, dst = (gy - y0) * W - x0; for (let gx = gx0; gx <= gx1; gx++) data[dst + gx] = t[src + gx]; }
+      if (tick) tick();
+    }));
+  }
+  await Promise.all(jobs);
+  return { z, w: W, h: H, mpp, ox: cpx - x0 - 0.5, oy: cpy - y0 - 0.5, data };
+}
+async function probePoint(lat, lon) {   // orientation de la pente et dénivelé autour du point cliqué
+  const f = gridFn(await fetchGrid(lat, lon, fineZoom(lat), 520)), h0 = f(0, 0);
+  const at = (a, d) => f(Math.sin(a * DEG) * d, Math.cos(a * DEG) * d), drops = [];
+  for (let a = 0; a < 360; a += 5) drops.push(h0 - (at(a, 80) + at(a, 160) + at(a, 260)) / 3);
+  let best = 0, bv = -1e9;
+  for (let i = 0; i < 72; i++) { const v = drops[(i + 71) % 72] + 2 * drops[i] + drops[(i + 1) % 72]; if (v > bv) { bv = v; best = i; } }
+  return { h0, az: best * 5, drop: bv / 4, f };
+}
+function dropToward(f, az) { const h0 = f(0, 0); let m = h0; for (let d = 20; d <= 480; d += 20) m = Math.min(m, f(Math.sin(az * DEG) * d, Math.cos(az * DEG) * d)); return h0 - m; }
+function initSpotUI() {
+  $('spClose').onclick = closeSpotUI;
+  $('spGo').onclick = spotSearch;
+  $('spSearch').addEventListener('keydown', e => { if (e.key === 'Enter') spotSearch(); });
+  $('spWind').oninput = () => { SP.windFrom = +$('spWind').value; drawWindArrow(); updateSpotInfo(); };
+  $('spMake').onclick = generateSpot;
+  document.querySelectorAll('#spLayers button').forEach(b => b.onclick = () => setSpotLayer(b.dataset.v));
+  $('spWind').value = SP.windFrom; $('spWindV').textContent = `${compass(SP.windFrom)} · ${SP.windFrom}°`;
+}
+async function openSpotUI() {
+  $('spotUI').classList.remove('hidden');
+  try { await loadLeaflet(); } catch (e) { $('spInfo').textContent = 'Impossible de charger la carte : vérifiez la connexion internet.'; return; }
+  if (!SP.map) {
+    const L = window.L, last = S.spots[S.spots.length - 1];
+    SP.map = L.map('spMap', { maxZoom: 19, worldCopyJump: true }).setView(last ? [last.lat, last.lon] : [46.6, 2.5], last ? 15 : 6);
+    SP.layers = {
+      sat: L.layerGroup([L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, attribution: 'Imagerie © Esri, Maxar, Earthstar Geographics' }),
+        L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19 })]),
+      topo: L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', { maxZoom: 19, maxNativeZoom: 17, subdomains: 'abc', attribution: '© contributeurs OpenStreetMap, SRTM · style © OpenTopoMap (CC-BY-SA)' }),
+      plan: L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© contributeurs OpenStreetMap' })
+    };
+    setSpotLayer('sat');
+    SP.map.on('click', e => { $('spResults').classList.add('hidden'); setSpotPoint(e.latlng.lat, e.latlng.lng); });
+  }
+  setTimeout(() => SP.map.invalidateSize(), 60);
+}
+function closeSpotUI() { if (SP.busy) return; $('spotUI').classList.add('hidden'); }
+function setSpotLayer(k) {
+  for (const [n, l] of Object.entries(SP.layers)) { if (n === k) l.addTo(SP.map); else SP.map.removeLayer(l); }
+  document.querySelectorAll('#spLayers button').forEach(b => b.classList.toggle('on', b.dataset.v === k));
+}
+async function setSpotPoint(lat, lon) {
+  const L = window.L; SP.pt = { lat, lon };
+  if (!SP.marker) SP.marker = L.circleMarker([lat, lon], { radius: 7, color: '#fff', weight: 2, fillColor: '#ff7a1a', fillOpacity: 1 }).addTo(SP.map);
+  else SP.marker.setLatLng([lat, lon]);
+  drawWindArrow();
+  $('spMake').disabled = true; $('spInfo').textContent = 'Analyse du relief…';
+  const my = ++SP.req;
+  try {
+    const p = await probePoint(lat, lon); if (my !== SP.req) return;
+    SP.probe = p;
+    if (p.drop > 6) SP.windFrom = p.az;   // vent conseillé : de face, perpendiculaire à la pente
+    $('spWind').value = SP.windFrom; drawWindArrow(); updateSpotInfo();
+    $('spMake').disabled = false;
+    if (!$('spName').value) $('spName').value = 'Ma pente ' + (S.spots.length + 1);
+  } catch (e) { if (my === SP.req) $('spInfo').textContent = 'Relief indisponible ici (' + e.message + '). Vérifiez la connexion internet.'; }
+}
+function drawWindArrow() {
+  if (!SP.pt) return;
+  const L = window.L, { lat, lon } = SP.pt;
+  const dest = (d, a) => [lat + d * Math.cos(a * DEG) / 111320, lon + d * Math.sin(a * DEG) / (111320 * Math.cos(lat * DEG))];
+  const a = SP.windFrom, tip = dest(30, a), shape = [[dest(330, a), tip], [dest(85, a - 9), tip, dest(85, a + 9)]];
+  if (!SP.arrow) SP.arrow = L.polyline(shape, { color: '#5cbcff', weight: 4, opacity: 0.95, interactive: false }).addTo(SP.map);
+  else SP.arrow.setLatLngs(shape);
+}
+function updateSpotInfo() {
+  $('spWindV').textContent = `${compass(SP.windFrom)} · ${SP.windFrom}°`;
+  const p = SP.probe; if (!p) return;
+  const d = dropToward(p.f, SP.windFrom), dBest = dropToward(p.f, p.az);
+  $('spInfo').innerHTML = `Altitude <b>${Math.round(p.h0)} m</b> · ` + (d > 8 ? `face au vent : <b>${Math.round(d)} m</b> de dénivelé` : 'terrain plat : vol thermique et sandow') +
+    (p.drop > 6 && d < 0.6 * dBest ? `<br>La pente descend surtout vers le <b>${compass(p.az)}</b> (${Math.round(dBest)} m) : avec ce vent, elle porte moins.` : '');
+}
+async function spotSearch() {
+  const q = $('spSearch').value.trim(), box = $('spResults'); if (!q || !SP.map) return;
+  const m = q.match(/^\s*(-?\d{1,2}(?:\.\d+)?)\s*[,;\s]\s*(-?\d{1,3}(?:\.\d+)?)\s*$/);
+  if (m && Math.abs(+m[1]) <= 85 && Math.abs(+m[2]) <= 180) { box.classList.add('hidden'); SP.map.setView([+m[1], +m[2]], 16); setSpotPoint(+m[1], +m[2]); return; }
+  box.classList.remove('hidden'); box.innerHTML = '<div>Recherche…</div>';
+  try {
+    const r = await fetch('https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&accept-language=fr&q=' + encodeURIComponent(q));
+    const js = await r.json(); box.innerHTML = '';
+    if (!js.length) { box.innerHTML = '<div>Aucun lieu trouvé</div>'; return; }
+    for (const it of js) {
+      const d = document.createElement('div'); d.textContent = it.display_name;
+      d.onclick = () => { box.classList.add('hidden'); SP.map.setView([+it.lat, +it.lon], 15); if (!$('spName').value && it.name) $('spName').value = it.name.slice(0, 40); };
+      box.appendChild(d);
+    }
+  } catch (e) { box.innerHTML = '<div>Recherche impossible (connexion ?)</div>'; }
+}
+// Occupation du sol : tuiles vectorielles OpenStreetMap d'OpenFreeMap (schéma OpenMapTiles, gratuites, sans clé)
+const OFM = 'https://tiles.openfreemap.org/planet';
+function ofmTiles() {
+  return SP.ofm || (SP.ofm = fetch(OFM).then(r => r.json()).then(j => j.tiles[0]).catch(e => { SP.ofm = null; throw e; }));
+}
+// lecture minimale du format protobuf / Mapbox Vector Tile
+function pbf(b, s, e, cb) {
+  let i = s;
+  const rv = () => { let v = 0, m = 1, c; do { c = b[i++]; v += (c & 127) * m; m *= 128; } while (c & 128); return v; };
+  while (i < e) {
+    const k = rv(), f = Math.floor(k / 8), t = k & 7;
+    if (t === 0) cb(f, rv(), 0, 0);
+    else if (t === 2) { const l = rv(); cb(f, 0, i, i + l); i += l; }
+    else if (t === 5) i += 4; else if (t === 1) i += 8; else throw new Error('tuile vectorielle illisible');
+  }
+}
+function pbfPacked(b, s, e, out) { let i = s; while (i < e) { let v = 0, m = 1, c; do { c = b[i++]; v += (c & 127) * m; m *= 128; } while (c & 128); out.push(v); } return out; }
+const UTF8 = new TextDecoder();
+function mvtDecode(b, want) {   // -> { couche: { ext, feats: [{ type, p: {…}, g: [[x, y, …], …] }] } }
+  const out = {};
+  pbf(b, 0, b.length, (f, v, s, e) => {
+    if (f !== 3) return;
+    let name = '', ext = 4096; const keys = [], vals = [], fs = [];
+    pbf(b, s, e, (f2, v2, s2, e2) => {
+      if (f2 === 1) name = UTF8.decode(b.subarray(s2, e2));
+      else if (f2 === 2) fs.push([s2, e2]);
+      else if (f2 === 3) keys.push(UTF8.decode(b.subarray(s2, e2)));
+      else if (f2 === 4) {
+        let val = null;
+        pbf(b, s2, e2, (f3, v3, s3, e3) => {
+          if (f3 === 1) val = UTF8.decode(b.subarray(s3, e3));
+          else if (f3 === 4 || f3 === 5) val = v3;
+          else if (f3 === 6) val = v3 % 2 ? -(v3 + 1) / 2 : v3 / 2;
+          else if (f3 === 7) val = !!v3;
+          else if (f3 === 2) val = new DataView(b.buffer, b.byteOffset + s3, 4).getFloat32(0, true);
+          else if (f3 === 3) val = new DataView(b.buffer, b.byteOffset + s3, 8).getFloat64(0, true);
+        });
+        vals.push(val);
+      } else if (f2 === 5) ext = v2;
+    });
+    if (!want.includes(name)) return;
+    const feats = [];
+    for (const [s2, e2] of fs) {
+      const ft = { type: 0, p: {}, g: [] };
+      pbf(b, s2, e2, (f3, v3, s3, e3) => {
+        if (f3 === 3) ft.type = v3;
+        else if (f3 === 2) { const t = pbfPacked(b, s3, e3, []); for (let k = 0; k + 1 < t.length; k += 2) ft.p[keys[t[k]]] = vals[t[k + 1]]; }
+        else if (f3 === 4) {
+          const c = pbfPacked(b, s3, e3, []); let x = 0, y = 0, cur = null;
+          for (let k = 0; k < c.length;) {
+            const id = c[k] & 7, n = c[k] >>> 3; k++;
+            if (id === 1 || id === 2) for (let j = 0; j < n; j++, k += 2) {
+              x += (c[k] >>> 1) ^ -(c[k] & 1); y += (c[k + 1] >>> 1) ^ -(c[k + 1] & 1);
+              if (id === 1) { cur = [x, y]; ft.g.push(cur); } else cur.push(x, y);
+            }
+          }
+        }
+      });
+      feats.push(ft);
+    }
+    out[name] = { ext, feats };
+  });
+  return out;
+}
+async function fetchLand(lat, lon, z, R, layers, tick) {   // couches OSM d'un rayon R autour du pilote, en mètres (e, n)
+  const url = await ofmTiles(), mpp = mppAt(lat, z), [cpx, cpy] = lonLatPx(lon, lat, z), Rp = R / mpp, n2 = 2 ** z;
+  const tx0 = Math.floor((cpx - Rp) / 256), tx1 = Math.floor((cpx + Rp) / 256), ty0 = Math.floor((cpy - Rp) / 256), ty1 = Math.floor((cpy + Rp) / 256);
+  const L = {}; layers.forEach(l => L[l] = []);
+  const jobs = [];
+  for (let ty = ty0; ty <= ty1; ty++) for (let tx = tx0; tx <= tx1; tx++) jobs.push((async () => {
+    const r = await fetch(url.replace('{z}', z).replace('{x}', ((tx % n2) + n2) % n2).replace('{y}', ty));
+    if (r.status === 204 || r.status === 404) return;
+    if (!r.ok) throw new Error('OpenStreetMap ' + r.status);
+    let b = new Uint8Array(await r.arrayBuffer());
+    if (b[0] === 0x1f && b[1] === 0x8b) b = new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
+    for (const [name, { ext, feats }] of Object.entries(mvtDecode(b, layers))) for (const ft of feats) {
+      ft.g = ft.g.map(rg => { const a = new Float32Array(rg.length); for (let k = 0; k < rg.length; k += 2) { a[k] = ((tx + rg[k] / ext) * 256 - cpx) * mpp; a[k + 1] = -((ty + rg[k + 1] / ext) * 256 - cpy) * mpp; } return a; });
+      L[name].push(ft);
+    }
+    if (tick) tick();
+  })());
+  await Promise.all(jobs);
+  const m = (v, c) => (v * 256 - c) * mpp;
+  return { L, box: [m(tx0, cpx), m(tx1 + 1, cpx), -m(ty1 + 1, cpy), -m(ty0, cpy)] };   // [e0, e1, n0, n1] des tuiles
+}
+function ringSA(r) { let a = 0; for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) a += r[j] * r[i + 1] - r[i] * r[j + 1]; return a / 2; }
+// tuiles vectorielles : contour extérieur dans le sens horaire à l'écran, donc d'aire négative une fois l'axe nord vers le haut
+function polysOf(g) { const out = []; for (const r of g) { if (r.length < 6) continue; if (ringSA(r) < 0 || !out.length) out.push({ outer: r, holes: [] }); else out[out.length - 1].holes.push(r); } return out; }
+function inRing(e, n, r) { let ins = false; for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) { const yi = r[i + 1], yj = r[j + 1]; if ((yi > n) !== (yj > n) && e < (r[j] - r[i]) * (n - yi) / (yj - yi) + r[i]) ins = !ins; } return ins; }
+function inPoly(e, n, P) { if (!inRing(e, n, P.outer)) return false; for (const h of P.holes) if (inRing(e, n, h)) return false; return true; }
+// classes du terrain : 1 forêt, 4 bâtiment, 5 sable, 6 rocher, 7 glacier, 8 cultures, 9 lac/rivière, 10 route, 11 chemin, 12 zone bâtie, 13 mer
+const LC = { wood: 1, farmland: 8, rock: 6, ice: 7, sand: 5 };
+const LU = { residential: 12, commercial: 12, industrial: 12, retail: 12, railway: 12, garages: 12, quarry: 6 };
+const ROADW = { motorway: 14, trunk: 12, primary: 10, secondary: 8, tertiary: 7, minor: 5.5, service: 4, raceway: 8, busway: 6, track: 3 };
+function rasterLand(L, half, res, detail) {
+  const N = Math.round(2 * half / res), cv = document.createElement('canvas'); cv.width = cv.height = N;
+  const ctx = cv.getContext('2d', { willReadFrequently: true }), X = e => (e + half) / res, Y = n => (half - n) / res, cls = new Uint8Array(N * N);
+  const trace = (g, close) => { for (const r of g) { ctx.moveTo(X(r[0]), Y(r[1])); for (let i = 2; i < r.length; i += 2) ctx.lineTo(X(r[i]), Y(r[i + 1])); if (close) ctx.closePath(); } };
+  const fill = (g, c) => { ctx.fillStyle = `rgb(${c * 20},0,0)`; ctx.beginPath(); trace(g, true); ctx.fill('evenodd'); };
+  const read = thr => { const d = ctx.getImageData(0, 0, N, N).data; for (let i = 0; i < N * N; i++) if (d[i * 4 + 3] > thr) cls[i] = Math.round(d[i * 4] / 20); ctx.clearRect(0, 0, N, N); };
+  for (const f of L.landuse || []) if (f.type === 3 && LU[f.p.class]) fill(f.g, LU[f.p.class]);
+  for (const c of [8, 5, 6, 7, 1]) for (const f of L.landcover || []) if (f.type === 3 && LC[f.p.class] === c) fill(f.g, c);
+  for (const f of L.water || []) if (f.type === 3) fill(f.g, f.p.class === 'ocean' ? 13 : 9);
+  read(127);
+  if (detail) {
+    ctx.lineCap = ctx.lineJoin = 'round';
+    for (const pass of [11, 10]) for (const f of L.transportation || []) {
+      const w = ROADW[f.p.class]; if (!w || f.type !== 2 || f.p.brunnel === 'tunnel' || (w <= 3 ? 11 : 10) !== pass) continue;
+      ctx.strokeStyle = `rgb(${pass * 20},0,0)`; ctx.lineWidth = Math.max(w / res, 1.3); ctx.beginPath(); trace(f.g, false); ctx.stroke();
+    }
+    read(80);
+    for (const f of L.building || []) if (f.type === 3 && !f.p.hide_3d) fill(f.g, 4);
+    read(127);
+  }
+  return { half, res, n: N, cls };
+}
+function lakePieces(L, H, maxN) {   // plans d'eau à poser au niveau mesuré sur le relief ; les rivières en pente restent peintes sur le sol
+  const out = [];
+  for (const f of L.water || []) {
+    if (f.type !== 3 || f.p.class === 'ocean') continue;
+    for (const P of polysOf(f.g)) {
+      const o = P.outer; let e0 = 1e9, e1 = -1e9, n0 = 1e9, n1 = -1e9;
+      for (let i = 0; i < o.length; i += 2) { e0 = Math.min(e0, o[i]); e1 = Math.max(e1, o[i]); n0 = Math.min(n0, o[i + 1]); n1 = Math.max(n1, o[i + 1]); }
+      const area = -ringSA(o); if (area < 40) continue;
+      const v = [];
+      for (let a = 0; a < 14; a++) for (let b = 0; b < 14; b++) { const e = e0 + (a + 0.5) / 14 * (e1 - e0), n = n0 + (b + 0.5) / 14 * (n1 - n0); if (inPoly(e, n, P)) v.push(H(e, n)); }
+      if (v.length < 3) for (let i = 0; i < o.length; i += 2) v.push(H(o[i], o[i + 1]));
+      v.sort((a, b) => a - b); const q = p => v[Math.min(v.length - 1, Math.floor(p * v.length))];
+      if (q(0.85) - q(0.15) > 4) continue;
+      out.push({ level: q(0.5) + 0.35, outer: o, holes: P.holes, area, b: [e0, e1, n0, n1] });
+    }
+  }
+  return out.sort((a, b) => b.area - a.area).slice(0, maxN);
+}
+async function generateSpot() {
+  if (!SP.pt || SP.busy) return;
+  SP.busy = true; $('spMake').disabled = true;
+  const { lat, lon } = SP.pt, prog = t => $('spProg').textContent = t, name = ($('spName').value.trim() || 'Ma pente').slice(0, 40);
+  try {
+    let n = 0; prog('Téléchargement…');
+    const tick = () => prog(`Téléchargement : ${++n} tuiles`), t0 = performance.now();
+    const landP = Promise.all([
+      fetchLand(lat, lon, 14, SPOT_MASK.half + 50, ['landcover', 'landuse', 'water', 'building', 'transportation'], tick),
+      fetchLand(lat, lon, 11, SPOT_COARSE_R, ['landcover', 'landuse', 'water'], tick)]).catch(e => { console.warn(e); return null; });
+    const [fine, coarse] = await Promise.all([fetchGrid(lat, lon, fineZoom(lat), SPOT_FINE_R, tick), fetchGrid(lat, lon, coarseZoom(lat), SPOT_COARSE_R, tick)]);
+    const land = await landP, t1 = performance.now();
+    if (!land) { prog('OpenStreetMap indisponible : terrain sans forêts ni bâtiments'); await new Promise(r => setTimeout(r, 1500)); }
+    const EMPTY = { L: {}, box: null }, [near, far] = land || [EMPTY, EMPTY];
+    prog('Assemblage du terrain…');
+    const Ff = gridFn(fine), Cf = gridFn(coarse), H = (e, nn) => (e * e + nn * nn < 1650 * 1650 ? Ff(e, nn) : Cf(e, nn));
+    const alt0 = Math.round(Ff(0, 0) * 10) / 10;
+    // mer (polygones « ocean » d'OSM, ou bathymétrie négative au large) et plus haut sommet des environs (pour les nuages)
+    let deep = 0, tot = 0, mn = 1e9, hiMax = -1e9;
+    for (let j = 0; j < coarse.h; j++) for (let i = 0; i < coarse.w; i++) {
+      const e = (i - coarse.ox) * coarse.mpp, nn = (coarse.oy - j) * coarse.mpp, r2 = e * e + nn * nn; if (r2 > SPOT_COARSE_R * SPOT_COARSE_R) continue;
+      const h = coarse.data[j * coarse.w + i]; tot++; if (h < -3) deep++; mn = Math.min(mn, h); if (r2 < 8000 * 8000) hiMax = Math.max(hiMax, h);
+    }
+    const ocean = [near, far].some(A => (A.L.water || []).some(f => f.p.class === 'ocean'));
+    const sea = ocean || (deep > tot * 0.003 && mn < -12);
+    const mask = rasterLand(near.L, SPOT_MASK.half, SPOT_MASK.res, true), farMask = rasterLand(far.L, SPOT_COARSE_R, 40, false);
+    // plans d'eau : contours précis autour du pilote, contours simplifiés au loin, posés juste en dessous pour ne pas les recouvrir
+    const nearL = lakePieces(near.L, H, 300), farL = lakePieces(far.L, H, 300), hit = (a, b) => a[1] > b[0] && a[0] < b[1] && a[3] > b[2] && a[2] < b[3];
+    for (const f of farL) for (const nl of nearL) if (hit(f.b, nl.b)) f.level = Math.min(f.level, nl.level - 0.25);
+    const lakes = nearL.concat(farL).map(({ level, outer, holes }) => ({ level, outer, holes }));
+    const blds = [];
+    for (const f of near.L.building || []) {
+      if (f.type !== 3 || f.p.hide_3d) continue;
+      const top = +f.p.render_height || 6, minH = +f.p.render_min_height || 0;
+      for (const r of f.g) {
+        if (r.length < 6 || ringSA(r) >= 0) continue;
+        let cx = 0, cy = 0; for (let i = 0; i < r.length; i += 2) { cx += r[i]; cy += r[i + 1]; }
+        const d = Math.hypot(cx, cy) / (r.length / 2); if (d < 1500) blds.push({ ring: r, h: Math.max(2, top - minH), minH, d });
+      }
+    }
+    const buildings = blds.sort((a, b) => a.d - b.d).slice(0, 5000).map(b => { let base = 1e9; for (let i = 0; i < b.ring.length; i += 2) base = Math.min(base, H(b.ring[i], b.ring[i + 1])); return { ring: b.ring, h: b.h, minH: b.minH, base }; });
+    console.log(`Lieu réel : téléchargement ${Math.round(t1 - t0)} ms, assemblage ${Math.round(performance.now() - t1)} ms, ${lakes.length} plans d'eau, ${buildings.length} bâtiments, mer : ${sea}`);
+    const id = Date.now().toString(36);
+    await spotPut({ id, v: 2, fine, coarse, mask, far: farMask, lakes, buildings, sea, alt0, hiMax });
+    try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) { }
+    S.spots.push({ id, name, lat: +lat.toFixed(6), lon: +lon.toFixed(6), windFrom: SP.windFrom, alt: Math.round(alt0) });
+    S.map = 'spot:' + id; save();
+    prog('Terrain prêt !');
+    $('loading').textContent = 'Chargement de « ' + name + ' »…'; $('loading').classList.remove('hidden');
+    setTimeout(() => location.reload(), 50);
+  } catch (e) {
+    console.error(e); prog('Échec : ' + (e.message || e) + ' — vérifiez la connexion internet.');
+    SP.busy = false; $('spMake').disabled = false;
+  }
+}
 
 // ---- affectation radio ----
 const FN = [
@@ -2292,7 +2856,7 @@ setTimeout(() => {
   console.log('PenteSim prêt en', Math.round(performance.now() - tStart), 'ms');
   refreshPadUI();
   requestAnimationFrame(frame);
-  window.SIM = { get glider() { return glider; }, S, GAME, WB, windBase, launch, toHand, height, baseHeight, TH, IN, F3F, setGlider, camera, renderer, scene, world, updateBirds, thermalsUpdate, thermalsInit, thermalLift };
+  window.SIM = { get glider() { return glider; }, S, GAME, WB, windBase, launch, toHand, height, baseHeight, TH, IN, F3F, setGlider, camera, renderer, scene, world, updateBirds, thermalsUpdate, thermalsInit, thermalLift, MAP, SP, openSpotUI, setSpotPoint, generateSpot, waterLevel };
 }, 30);
 </script>
 </body>

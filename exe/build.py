@@ -1,7 +1,8 @@
 """Fabrique PenteSim.exe.
 
-1. télécharge three.js r160 dans ./vendor s'il manque (une seule fois) ;
-2. copie ../index.html (le jeu) dans ./web en remplaçant le CDN de three.js par ./vendor (jeu hors-ligne) ;
+1. télécharge three.js r160 et Leaflet 1.9.4 dans ./vendor s'ils manquent (une seule fois) ;
+2. copie ../index.html (le jeu) dans ./web en remplaçant le CDN par ./vendor (le jeu marche hors-ligne,
+   sauf la création d'un lieu réel qui télécharge le relief et OpenStreetMap) ;
 3. génère l'icône PenteSim.ico ;
 4. empaquette le lanceur pentesim_app.py + ./web avec PyInstaller (un seul fichier .exe) ;
 5. copie le résultat à côté de index.html.
@@ -26,21 +27,24 @@ WEB = os.path.join(HERE, 'web')
 VENDOR = os.path.join(HERE, 'vendor')
 ICON = os.path.join(HERE, 'PenteSim.ico')
 CDN = 'https://cdn.jsdelivr.net/npm/three@0.160.0/'
+LEAFLET = 'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/'   # carte de création des lieux réels
 VENDOR_FILES = {
-    'three.module.js': 'build/three.module.js',
-    'jsm/objects/Sky.js': 'examples/jsm/objects/Sky.js',
-    'jsm/utils/BufferGeometryUtils.js': 'examples/jsm/utils/BufferGeometryUtils.js',
+    'three.module.js': CDN + 'build/three.module.js',
+    'jsm/objects/Sky.js': CDN + 'examples/jsm/objects/Sky.js',
+    'jsm/utils/BufferGeometryUtils.js': CDN + 'examples/jsm/utils/BufferGeometryUtils.js',
+    'leaflet/leaflet.js': LEAFLET + 'leaflet.js',
+    'leaflet/leaflet.css': LEAFLET + 'leaflet.css',
 }
 
 
 def fetch_vendor():
-    for local, remote in VENDOR_FILES.items():
+    for local, url in VENDOR_FILES.items():
         dest = os.path.join(VENDOR, *local.split('/'))
         if os.path.exists(dest):
             continue
         os.makedirs(os.path.dirname(dest), exist_ok=True)
-        print('Téléchargement de', remote)
-        urllib.request.urlretrieve(CDN + remote, dest)
+        print('Téléchargement de', url)
+        urllib.request.urlretrieve(url, dest)
 
 
 def make_web():
@@ -49,9 +53,10 @@ def make_web():
         shutil.rmtree(WEB)
     os.makedirs(WEB)
     html = open(SRC, encoding='utf-8').read()
-    out = html.replace(CDN + 'build/three.module.js', './vendor/three.module.js').replace(CDN + 'examples/jsm/', './vendor/jsm/')
+    out = (html.replace(CDN + 'build/three.module.js', './vendor/three.module.js').replace(CDN + 'examples/jsm/', './vendor/jsm/')
+           .replace(LEAFLET, './vendor/leaflet/'))
     if out == html or 'cdn.jsdelivr' in out:
-        raise SystemExit("Impossible de remplacer l'importmap de three.js dans index.html")
+        raise SystemExit("Impossible de remplacer les adresses de three.js / Leaflet dans index.html")
     with open(os.path.join(WEB, 'PenteSim.html'), 'w', encoding='utf-8', newline='\n') as f:
         f.write(out)
     shutil.copytree(os.path.join(HERE, 'vendor'), os.path.join(WEB, 'vendor'))
