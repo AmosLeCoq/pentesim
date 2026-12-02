@@ -8,7 +8,8 @@ Simulateur de planeur radiocommandé de pente et de thermique, directement dans 
 
 - **Physique réaliste** : chaque morceau d'aile calcule sa portance, sa traînée et son décrochage (lacet inverse, dièdre, vrille, phugoïde…).
 - **Vent réaliste** : rafales et sautes de direction qui arrivent de l'amont, ascendance de pente qui monte d'autant plus haut que le relief est grand, survitesse sur la crête, vent freiné près du sol (surtout au-dessus des bois) et lisse quand il vient de la mer, abri et rotor derrière les crêtes, les bois et les bâtiments, air plus agité l'après-midi, **thermiques** qui dérivent avec le vent et aspirent l'air autour d'eux. Le vent réglé est celui mesuré au décollage.
-- **Planeurs** : racer F3F carbone, Le Fish (voltige), MicroMax, Bubble Surfer, planeur de pente 2 m, RES, DLG, aile volante EPP.
+- **Planeurs** : racer F3F carbone, Le Fish (voltige), MicroMax, Bubble Surfer, planeur de pente 2 m, RES, DLG, aile volante EPP, **F5J 3,8 m** (motoplaneur) et **Flamingo 2006** (2,85 m, 2,5 kg).
+- **Pilote automatique** (touche **I**) : l'IA de vol à voile du projet [MA-Metier-Autopilote](https://github.com/AmosLeCoq/MA-Metier-Autopilote) prend les commandes, avec les seuls capteurs d'un vrai planeur (attitude, vitesse air, vario énergie totale, GPS, vent au décollage, carte du relief). En pente, elle cherche sur la carte du relief la ligne où l'air monte le mieux et y fait des allers-retours, demi-tours face au vent. En plaine, elle cherche les thermiques, les sent au vario, les enroule (centrage de Reichmann) et les quitte quand ils faiblissent. Elle relance seule après chaque atterrissage : on peut la regarder voler en continu.
 - **Terrains** : colline, falaise de craie au bord de la mer, plaine avec lancer au sandow.
 - **Votre propre pente** : « ＋ Mon lieu réel… » ouvre une carte (satellite, topo ou plan). Cherchez un lieu ou collez des coordonnées copiées depuis Google Maps, cliquez là où vous pilotez, choisissez le vent : le jeu génère le terrain réel (relief, forêts, lacs, mer, routes et bâtiments) en quelques secondes et le garde pour la prochaine fois.
 - **Modes de jeu** : vol libre, course F3F chronométrée, précision d'atterrissage, durée en thermique.
@@ -17,7 +18,7 @@ Simulateur de planeur radiocommandé de pente et de thermique, directement dans 
 ## Commandes
 
 - **Radio RC en USB** (mode « USB Joystick (HID) » : EdgeTX, OpenTX, FrSky, RadioMaster, Jumper…) ou **manette** : réglage dans le menu, onglet *Radio / commandes*.
-- Clavier : flèches = ailerons et profondeur, Q/D = dérive, Z/S = aérofreins, Espace = lancer, R = replacer, C = caméra, T = thermiques, 1/2/3 = modes de vol, Échap = menu.
+- Clavier : flèches = ailerons et profondeur, Q/D = dérive, Z/S = aérofreins, Espace = lancer, R = replacer, C = caméra, T = thermiques, I = pilote automatique, 1/2/3 = modes de vol, Échap = menu.
 
 Fonctionne dans Chrome, Edge ou Firefox récents sur ordinateur.
 
