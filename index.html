@@ -46,6 +46,9 @@ canvas{display:block}
 #msgS{font-size:16px;color:#e6edf5;margin-top:6px}
 #keys{bottom:12px;right:16px;font-size:12px;color:rgba(255,255,255,.7);text-shadow:0 1px 4px rgba(0,0,0,.6)}
 #radar{bottom:40px;right:16px;width:210px;height:210px}
+.zone-grid{display:grid;grid-template-columns:minmax(0,560px) minmax(0,1fr);gap:18px}
+@media (max-width:820px){.zone-grid{grid-template-columns:minmax(0,1fr)}}
+#zoneMap{display:block;width:100%;aspect-ratio:1;margin-top:8px;border-radius:12px;border:1px solid var(--line);cursor:crosshair;background:#1b2538}
 #padTag{bottom:12px;left:16px;font-size:12px;color:rgba(255,255,255,.75);text-shadow:0 1px 4px rgba(0,0,0,.6)}
 #loading{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#0b1220;z-index:20;font-size:18px;color:var(--mute)}
 /* menu */
@@ -164,6 +167,7 @@ kbd{font:11px ui-monospace,Consolas,monospace;background:rgba(255,255,255,.1);bo
       <div class="tabs" id="tabs">
         <button data-tab="vol" class="on">Vol</button>
         <button data-tab="modes">Modes de vol</button>
+        <button data-tab="ia">Pilote auto</button>
         <button data-tab="meteo">Météo</button>
         <button data-tab="radio">Radio / commandes</button>
         <button data-tab="aff">Affichage & son</button>
@@ -193,6 +197,29 @@ kbd{font:11px ui-monospace,Consolas,monospace;background:rgba(255,255,255,.1);bo
           <button class="btn" id="fmReset">Valeurs par défaut de ce planeur</button>
         </div>
         <p class="help">Comme sur votre radio : chaque planeur garde ses propres modes. <b>Vitesse</b> = volets remontés (réflexe) pour aller vite et traverser ; <b>Thermique</b> = carrossage pour voler lentement et enrouler. La compensation de profondeur (+ = piqué) évite que le planeur change d'assiette en changeant de mode. Le snap-flap baisse les volets quand on tire sur la profondeur (virages serrés F3F). Changement de mode : touches <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd>, ou un inter 3 positions de la radio (onglet Radio, ligne « Modes de vol »). La transition est progressive.</p>
+      </section>
+
+      <section id="tab-ia" class="tab">
+        <div class="zone-grid">
+          <div>
+            <div class="seg" id="zoneSeg"><button data-v="rech" class="on">Zone de recherche</button><button data-v="att">Zone d'atterrissage</button></div>
+            <canvas id="zoneMap"></canvas>
+            <div class="help" id="zoneInfo"></div>
+          </div>
+          <div>
+            <h3>Dessiner</h3>
+            <p class="help" style="margin-top:0">Choisissez la zone, puis cliquez sur la carte pour poser ses sommets (clic droit : retirer le dernier). Carte vue de dessus, face au vent ↑, comme le radar. Les zones sont gardées pour chaque terrain.</p>
+            <div class="row-btns">
+              <button class="btn" id="zoneUndo">Retirer le dernier point</button>
+              <button class="btn" id="zoneClear">Effacer cette zone</button>
+              <button class="btn" id="zoneDemo">Zones d'exemple</button>
+            </div>
+            <label class="check" style="margin-top:10px"><input type="checkbox" id="apZones"> Le pilote auto respecte les zones</label>
+            <div class="field"><label>Plafond (hauteur max) <span id="apPlafondV"></span></label><input type="range" id="apPlafond" min="50" max="400" step="10"></div>
+            <div class="field"><label>Réserve pour rentrer se poser <span id="apReserveV"></span></label><input type="range" id="apReserve" min="10" max="80" step="5"></div>
+            <p class="help"><b>Touche I</b> : IA entraînée → pilote classique → main au pilote. Les deux restent dans la <b style="color:#50e68c">zone de recherche</b>. Quand il ne leur reste que la hauteur pour rejoindre la <b style="color:#5aaaff">zone d'atterrissage</b> (finesse prudente, vent de face compté, plus la réserve), ils y rentrent, perdent la hauteur en cercles, font une approche face au vent aux aérofreins et se posent. Au-dessus du plafond, ils quittent l'ascendance et sortent les aérofreins. En vrai (catégorie ouverte) : 120 m maximum et planeur toujours en vue.</p>
+          </div>
+        </div>
       </section>
 
       <section id="tab-meteo" class="tab">
@@ -303,7 +330,8 @@ const DEFAULTS = {
   expo: { ail: 30, ele: 30, rud: 20 }, rates: { ail: 100, ele: 100, rud: 100 }, ailRud: 0, stickMode: 2, kbSens: 60,
   pad: { fm: { axis: -1, inv: false }, ail: { axis: 0, inv: false }, ele: { axis: 1, inv: true }, rud: { axis: 3, inv: false }, thr: { axis: 2, inv: false }, launch: { type: 'button', index: 0, dir: 1 }, cal: {} },
   padMaps: {}, padId: '', map: 'colline', fm: {}, fmIdx: 1,
-  best: {}, spots: []
+  best: {}, spots: [],
+  zones: {}, apZones: true, apPlafond: 120, apReserve: 25
 };
 function deepMerge(d, s) {
   if (s === undefined) return d;
@@ -2204,12 +2232,12 @@ function apLignePente(hag) {
 function apUpdate(dt) {
   const g = glider;
   if (GAME.state === 'hand') {   // au sol : il relance tout seul
-    AP.handT += dt; AP.e0 = null; AP.phase = ''; AP.att = AP.t + 4; AP.intE = 0; AP.demiTour = 0; iaReset();
+    AP.handT += dt; AP.e0 = null; AP.phase = ''; AP.att = AP.t + 4; AP.intE = 0; AP.demiTour = 0; iaReset(); AP.atterro = null; AP.horsZone = false;
     if (AP.handT > 1.5) { AP.handT = 0; launch(); }
     return;
   }
-  if (GAME.state !== 'flying') { AP.handT = 0; return; }
-  AP.t += dt;
+  if (GAME.state !== 'flying') { AP.handT = 0; if (GAME.state === 'landed' && GAME.endT > 3) toHand(); return; }
+  AP.t += dt; AP.crowCmd = 0; AP.vPlancher = 0;
   const q = g.q, p = g.pos;
   _af.copy(X_AXIS).applyQuaternion(q); _au.set(0, 1, 0).applyQuaternion(q); _ar.set(0, 0, 1).applyQuaternion(q);
   const phi = Math.atan2(-_ar.y, _au.y), theta = Math.asin(clamp(_af.y, -1, 1));
@@ -2221,7 +2249,7 @@ function apUpdate(dt) {
   const teRaw = (e - AP.e0) / Math.max(dt, 1e-3); AP.e0 = e;
   AP.te += (clamp(teRaw, -15, 15) - AP.te) * Math.min(1, dt / 1.0);
   const dxP = p.x - PILOT.x, dzP = p.z - PILOT.z, dist = Math.hypot(dxP, dzP);
-  const pente = !MAP.flat && S.mode !== 'thermique' && S.wind >= 3;
+  const pente = !MAP.flat && S.mode !== 'thermique' && S.wind >= 3, Zr = zonesCourantes().rech;
   let bank = 0, vC = Vt * 1.05, label = '';
 
   if (g.tow) {   // sandow : ailes à plat, cabré modéré ; le largage est automatique au-dessus du piquet
@@ -2234,13 +2262,14 @@ function apUpdate(dt) {
     return apPilote(dt, phi, theta, bank, Vt * 1.3, 30 * DEG, label);
   }
   AP.motorT = 0;
+  if (apGardeFou(dt, phi, theta, V, hag)) return;
   if (AP.mode === 'ia') return iaPilote(dt, phi, theta, V);
   if (pente) {
     // --- vol de pente : allers-retours sur la ligne d'ascendance, demi-tours face au vent ---
     if (AP.t - AP.ligneT > 2) { AP.ligne += (apLignePente(Math.min(hag, 50)) - AP.ligne) * 0.3; AP.ligneT = AP.t; }
     const ax = -WIND.dz, az = WIND.dx;   // axe de la crête (perpendiculaire au vent)
     const le = dxP * ax + dzP * az, ecart = -(dxP * WIND.dx + dzP * WIND.dz) - AP.ligne;   // le long de la crête / au vent de la ligne
-    if (le * AP.sens > 160) {   // bout de la ligne : demi-tour, toujours face au vent (jamais vers la pente)
+    if (le * AP.sens > 160 || (Zr && !AP.demiTour && !zDans(Zr, p.x + ax * AP.sens * 40, p.z + az * AP.sens * 40))) {   // bout de la ligne : demi-tour, toujours face au vent (jamais vers la pente)
       AP.sens = -AP.sens;
       AP.demiTour = -(WIND.dx * _ar.x + WIND.dz * _ar.z) > 0 ? 1 : -1;   // +1 : le vent vient de la droite
     }
@@ -2255,7 +2284,7 @@ function apUpdate(dt) {
   } else {
     // --- thermique : recherche, enroulement, sortie ---
     if (AP.phase !== 'spirale') {
-      if (AP.te > 0.5 && AP.t > AP.att && dist < 380 && hag > 12) { AP.phase = 'spirale'; AP.spT = AP.t; AP.spH = []; AP.teP = AP.te; AP.sens = AP.rnd() < 0.5 ? 1 : -1; }
+      if (AP.te > 0.5 && AP.t > AP.att && (Zr || dist < 380) && hag > 12) { AP.phase = 'spirale'; AP.spT = AP.t; AP.spH = []; AP.teP = AP.te; AP.sens = AP.rnd() < 0.5 ? 1 : -1; }
     }
     if (AP.phase === 'spirale') {
       AP.spH.push(AP.te); if (AP.spH.length > 25 / dt) AP.spH.shift();
@@ -2263,17 +2292,18 @@ function apUpdate(dt) {
       const tend = AP.te - AP.teP; AP.teP = AP.te;
       bank = AP.sens * (35 + (tend < 0 ? 10 : -12)); vC = Vt * 1.0;
       label = 'enroulement · ' + (moy >= 0 ? '+' : '') + moy.toFixed(1) + ' m/s';
-      if ((AP.t - AP.spT > 20 && moy < 0.1) || dist > 420 || hag > 320) { AP.phase = 'recherche'; AP.att = AP.t + 12; AP.wp = null; }
+      if ((AP.t - AP.spT > 20 && moy < 0.1) || (!Zr && dist > 420) || hag > S.apPlafond) { AP.phase = 'recherche'; AP.att = AP.t + 12; AP.wp = null; }
     } else {
       AP.phase = 'recherche';
       // points de recherche au vent du pilote (les bulles dérivent vers lui), on rentre si on s'éloigne
       if (!AP.wp || AP.t > AP.wpT || Math.hypot(p.x - AP.wp[0], p.z - AP.wp[1]) < 30) {
         const a = AP.rnd() * Math.PI * 2, d = 60 + AP.rnd() * 220;
         AP.wp = [PILOT.x - WIND.dx * Math.min(S.wind, 6) * 25 + Math.cos(a) * d, PILOT.z - WIND.dz * Math.min(S.wind, 6) * 25 + Math.sin(a) * d];
+        if (Zr) AP.wp = zAlea(Zr) || AP.wp;   // points de recherche tirés dans la zone
         AP.wpT = AP.t + 45;
       }
       let tx = AP.wp[0] - p.x, tz = AP.wp[1] - p.z;
-      if (dist > 350) { tx = -dxP; tz = -dzP; }
+      if (!Zr && dist > 350) { tx = -dxP; tz = -dzP; }
       bank = apVers(tx, tz, V, 30); vC = Vt * 1.12 + 0.2 * S.wind;
       label = 'recherche de thermique';
     }
@@ -2287,7 +2317,7 @@ function apUpdate(dt) {
 //  51 mesures qu'à l'entraînement (repère de l'avion) et donne une inclinaison et une vitesse ;
 //  la boucle interne (apPilote) les transforme en ailerons / profondeur, comme un autopilote ArduPilot.
 // ---------------------------------------------------------------------
-const IA = { net: null, err: null, chargement: null, t: 0, mem: [], acc: [], next: 0, best: null, tDec: 1e9, bank: 0, cible: 0, lissage: 0.8, v: 10, datum: 0 };
+const IA = { net: null, err: null, chargement: null, t: 0, mem: [], acc: [], next: 0, best: null, tDec: 1e9, bank: 0, cible: 0, lissage: 0.4, v: 10, datum: 0 };
 function iaB64(s) { const b = atob(s), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return new Float32Array(u.buffer); }
 function iaCharger() {
   if (!IA.chargement) IA.chargement = fetch('ia/politique.json').then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(j => {
@@ -2359,12 +2389,224 @@ function iaPilote(dt, phi, theta, V) {
   IA.bank += (IA.cible - IA.bank) * Math.min(1, dt / Math.max(IA.lissage, 1e-3));   // consignes lissées : moins de va-et-vient
   return apPilote(dt, phi, theta, IA.bank, IA.v, null, `IA réseau · ${IA.bank >= 0 ? 'droite' : 'gauche'} ${Math.abs(IA.bank).toFixed(0)}° · ${(IA.v * 3.6).toFixed(0)} km/h`);
 }
+// =====================================================================
+//  Zones du pilote automatique (onglet « Pilote auto » du menu)
+//  Zone de recherche : le pilote auto (IA ou classique) y cherche les ascendances et n'en sort pas.
+//  Zone d'atterrissage : quand il n'a plus assez de hauteur pour y rentrer (finesse prudente +
+//  réserve), il y retourne, perd sa hauteur en cercles, fait une approche face au vent et se pose.
+//  Plafond : au-dessus, il quitte l'ascendance et sort les aérofreins (120 m = limite légale en
+//  catégorie ouverte). Coordonnées : x, z du jeu ; une zone = liste de sommets [[x, z], …].
+// =====================================================================
+const ZED = { sel: 'rech', fond: null, fondMap: null, W: 560, R: 700 };
+function zonesCourantes() {
+  const z = (S.zones && S.zones[S.map]) || {};
+  const ok = p => Array.isArray(p) && p.length >= 3 ? p : null;
+  return { rech: S.apZones ? ok(z.rech) : null, att: S.apZones ? ok(z.att) : null, brut: z };
+}
+function zDans(P, x, z) {
+  let ins = false;
+  for (let i = 0, j = P.length - 1; i < P.length; j = i++) {
+    const [xi, zi] = P[i], [xj, zj] = P[j];
+    if ((zi > z) !== (zj > z) && x < (xj - xi) * (z - zi) / (zj - zi) + xi) ins = !ins;
+  }
+  return ins;
+}
+function zBord(P, x, z) {   // distance au bord le plus proche
+  let m = 1e9;
+  for (let i = 0, j = P.length - 1; i < P.length; j = i++) {
+    const [ax, az] = P[j], [bx, bz] = P[i], dx = bx - ax, dz = bz - az, L = dx * dx + dz * dz || 1;
+    const t = clamp(((x - ax) * dx + (z - az) * dz) / L, 0, 1);
+    m = Math.min(m, Math.hypot(x - ax - t * dx, z - az - t * dz));
+  }
+  return m;
+}
+function zCentre(P) { let x = 0, z = 0; for (const p of P) { x += p[0]; z += p[1]; } x /= P.length; z /= P.length; if (zDans(P, x, z)) return [x, z]; return zAlea(P, () => 0.5) || P[0]; }
+function zAlea(P, r = Math.random) {   // point au hasard dans la zone, à au moins 25 m du bord si possible
+  let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
+  for (const [x, z] of P) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
+  for (let k = 0; k < 200; k++) {
+    const x = x0 + r() * (x1 - x0), z = z0 + r() * (z1 - z0);
+    if (zDans(P, x, z) && (k > 150 || zBord(P, x, z) > 25)) return [x, z];
+  }
+  return null;
+}
+function zonesExemple() {
+  // recherche : grand polygone au vent du pilote ; atterrissage : carré de 50 m autour de la cible
+  const ux = -WIND.dx, uz = -WIND.dz, vx = -uz, vz = ux, P = (a, b) => [Math.round(PILOT.x + ux * a + vx * b), Math.round(PILOT.z + uz * a + vz * b)];
+  const rech = MAP.edge && !MAP.flat ? [P(10, -330), P(230, -330), P(260, 0), P(230, 330), P(10, 330)] : [P(-40, -280), P(260, -320), P(380, 0), P(260, 320), P(-40, 280)];
+  const att = [[TARGET.x - 25, TARGET.z - 25], [TARGET.x + 25, TARGET.z - 25], [TARGET.x + 25, TARGET.z + 25], [TARGET.x - 25, TARGET.z + 25]].map(p => p.map(Math.round));
+  S.zones = S.zones || {}; S.zones[S.map] = { rech, att }; save(); zonesChangees();
+}
+// ---------- éditeur (carte vue de dessus, même orientation que le radar : face au vent ↑) ----------
+function zProj(x, z) { const k = ZED.W / 2 / ZED.R; return [ZED.W / 2 - (x - PILOT.x) * k, ZED.W / 2 - (z - PILOT.z) * k]; }
+function zInv(sx, sy) { const k = ZED.W / 2 / ZED.R; return [PILOT.x - (sx - ZED.W / 2) / k, PILOT.z - (sy - ZED.W / 2) / k]; }
+function zFond() {
+  if (ZED.fond && ZED.fondMap === S.map) return ZED.fond;
+  const N = 140, W = ZED.W, img = new ImageData(N, N), H = new Float32Array(N * N);
+  let hmin = 1e9, hmax = -1e9;
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+    const [x, z] = zInv((i + 0.5) * W / N, (j + 0.5) * W / N), h = height(x, z);
+    H[j * N + i] = h; hmin = Math.min(hmin, h); hmax = Math.max(hmax, h);
+  }
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+    const h = H[j * N + i], hx = H[j * N + Math.min(N - 1, i + 1)] - H[j * N + Math.max(0, i - 1)], hy = H[Math.min(N - 1, j + 1) * N + i] - H[Math.max(0, j - 1) * N + i];
+    const [x, z] = zInv((i + 0.5) * W / N, (j + 0.5) * W / N), eau = h < waterLevel(x, z) - 0.2;
+    const t = (h - hmin) / Math.max(1, hmax - hmin), ombre = clamp(1 + (hx - hy) * 0.06, 0.55, 1.35), o = (j * N + i) * 4;
+    if (eau) { img.data[o] = 52; img.data[o + 1] = 110; img.data[o + 2] = 160; }
+    else { img.data[o] = (70 + 120 * t) * ombre; img.data[o + 1] = (110 + 80 * t) * ombre; img.data[o + 2] = (60 + 70 * t) * ombre; }
+    img.data[o + 3] = 255;
+  }
+  const c = document.createElement('canvas'); c.width = c.height = N; c.getContext('2d').putImageData(img, 0, 0);
+  ZED.fond = c; ZED.fondMap = S.map;
+  return c;
+}
+const Z_COUL = { rech: ['rgba(80,230,140,0.22)', '#50e68c'], att: ['rgba(90,170,255,0.25)', '#5aaaff'] };
+function zDessinerPoly(ctx, P, coul, proj, sommets) {
+  if (!P || !P.length) return;
+  ctx.beginPath(); P.forEach((p, i) => { const [x, y] = proj(p[0], p[1]); if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); });
+  if (P.length >= 3) { ctx.closePath(); ctx.fillStyle = coul[0]; ctx.fill(); }
+  ctx.strokeStyle = coul[1]; ctx.lineWidth = 2; ctx.stroke();
+  if (sommets) { ctx.fillStyle = coul[1]; for (const p of P) { const [x, y] = proj(p[0], p[1]); ctx.beginPath(); ctx.arc(x, y, 4, 0, 6.2832); ctx.fill(); } }
+}
+function zEditeurDessin() {
+  const cv = $('zoneMap'); if (!cv) return;
+  const ctx = cv.getContext('2d'), W = ZED.W, k = W / 2 / ZED.R;
+  ctx.imageSmoothingEnabled = true; ctx.drawImage(zFond(), 0, 0, W, W);
+  if (MAP.edge) { ctx.strokeStyle = 'rgba(255,190,110,0.8)'; ctx.lineWidth = 1.5; ctx.beginPath(); for (let x = -900; x <= 900; x += 30) { const [sx, sy] = zProj(x, MAP.edge(x)); if (x === -900) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy); } ctx.stroke(); }
+  const z = zonesCourantes().brut;
+  zDessinerPoly(ctx, z.rech, Z_COUL.rech, zProj, ZED.sel === 'rech');
+  zDessinerPoly(ctx, z.att, Z_COUL.att, zProj, ZED.sel === 'att');
+  ctx.font = '13px system-ui,sans-serif'; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,0.55)';
+  const tx = (t, x, y, c) => { ctx.strokeText(t, x, y); ctx.fillStyle = c; ctx.fillText(t, x, y); };
+  const [px, py] = zProj(PILOT.x, PILOT.z); ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(px, py, 5, 0, 6.2832); ctx.fill(); tx('pilote', px + 8, py + 4, '#fff');
+  const [qx, qy] = zProj(TARGET.x, TARGET.z); ctx.strokeStyle = '#ff9a4a'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(qx, qy, 6, 0, 6.2832); ctx.stroke();
+  // vent : flèche vers où il souffle
+  const a0 = zProj(PILOT.x - WIND.dx * 520, PILOT.z - WIND.dz * 520), a1 = zProj(PILOT.x - WIND.dx * 420, PILOT.z - WIND.dz * 420);
+  ctx.strokeStyle = '#fff'; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.moveTo(...a0); ctx.lineTo(...a1); ctx.stroke();
+  const ang = Math.atan2(a1[1] - a0[1], a1[0] - a0[0]);
+  ctx.beginPath(); ctx.moveTo(...a1); ctx.lineTo(a1[0] - 10 * Math.cos(ang - 0.5), a1[1] - 10 * Math.sin(ang - 0.5)); ctx.moveTo(...a1); ctx.lineTo(a1[0] - 10 * Math.cos(ang + 0.5), a1[1] - 10 * Math.sin(ang + 0.5)); ctx.stroke();
+  tx(`vent ${S.wind} m/s`, a0[0] + 8, a0[1] - 6, '#fff');
+  ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(16, W - 18); ctx.lineTo(16 + 200 * k, W - 18); ctx.stroke(); tx('200 m', 16, W - 26, '#fff');
+  const n = (z[ZED.sel] || []).length;
+  $('zoneInfo').textContent = (ZED.sel === 'rech' ? 'Zone de recherche' : "Zone d'atterrissage") + ' : ' +
+    (n === 0 ? 'cliquez sur la carte pour poser le premier sommet' : n < 3 ? `${n} sommet${n > 1 ? 's' : ''}, il en faut au moins 3` : `${n} sommets · active`);
+}
+function buildZonesUI() {
+  const cv = $('zoneMap'); cv.width = cv.height = ZED.W;
+  const seg = $('zoneSeg');
+  seg.querySelectorAll('button').forEach(b => b.onclick = () => { ZED.sel = b.dataset.v; seg.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); zEditeurDessin(); });
+  const cur = () => { S.zones = S.zones || {}; S.zones[S.map] = S.zones[S.map] || {}; const z = S.zones[S.map]; z[ZED.sel] = z[ZED.sel] || []; return z[ZED.sel]; };
+  cv.onclick = e => {
+    const r = cv.getBoundingClientRect(), sx = (e.clientX - r.left) / r.width * ZED.W, sy = (e.clientY - r.top) / r.height * ZED.W;
+    cur().push(zInv(sx, sy).map(Math.round)); save(); zonesChangees();
+  };
+  cv.oncontextmenu = e => { e.preventDefault(); cur().pop(); save(); zonesChangees(); };
+  $('zoneUndo').onclick = () => { cur().pop(); save(); zonesChangees(); };
+  $('zoneClear').onclick = () => { cur().length = 0; save(); zonesChangees(); };
+  $('zoneDemo').onclick = () => zonesExemple();
+  const C = $('apZones'); C._sync = () => C.checked = !!S.apZones; C._sync(); C.onchange = () => { S.apZones = C.checked; save(); zonesChangees(); };
+  for (const [id, fmt] of [['apPlafond', v => v + ' m'], ['apReserve', v => v + ' m']]) {
+    const el = $(id), out = $(id + 'V'); el._sync = () => { el.value = S[id]; out.textContent = fmt(S[id]); }; el._sync();
+    el.oninput = () => { S[id] = +el.value; out.textContent = fmt(S[id]); save(); };
+  }
+  document.querySelector('#tabs button[data-tab="ia"]').addEventListener('click', () => setTimeout(zEditeurDessin, 0));
+  zonesChangees();
+}
+// ---------- zones dessinées au sol (rubans) ----------
+let zMesh = [];
+function zonesChangees() {
+  for (const m of zMesh) { scene.remove(m); m.geometry.dispose(); m.material.dispose(); }
+  zMesh = [];
+  const z = zonesCourantes();
+  for (const [P, c] of [[z.rech, 0x50e68c], [z.att, 0x5aaaff]]) {
+    if (!P) continue;
+    const pos = [];
+    for (let i = 0; i < P.length; i++) {
+      const [ax, az] = P[i], [bx, bz] = P[(i + 1) % P.length], L = Math.hypot(bx - ax, bz - az), n = Math.max(1, Math.ceil(L / 4));
+      const nx = -(bz - az) / L * 0.9, nz = (bx - ax) / L * 0.9;
+      for (let k = 0; k < n; k++) {
+        const t0 = k / n, t1 = (k + 1) / n, x0 = ax + (bx - ax) * t0, z0 = az + (bz - az) * t0, x1 = ax + (bx - ax) * t1, z1 = az + (bz - az) * t1;
+        const y0 = surfH(x0, z0) + 0.35, y1 = surfH(x1, z1) + 0.35;
+        pos.push(x0 - nx, y0, z0 - nz, x0 + nx, y0, z0 + nz, x1 + nx, y1, z1 + nz, x0 - nx, y0, z0 - nz, x1 + nx, y1, z1 + nz, x1 - nx, y1, z1 - nz);
+      }
+    }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false }));
+    scene.add(m); zMesh.push(m);
+  }
+  zEditeurDessin();
+}
+function zRadar(ctx, P) { for (const [Pl, c] of [[zonesCourantes().rech, Z_COUL.rech], [zonesCourantes().att, Z_COUL.att]]) if (Pl) zDessinerPoly(ctx, Pl, c, P, false); }
+// ---------- garde-fou du pilote auto ----------
+// Renvoie true si le garde-fou a pris la main (il a déjà appelé apPilote)
+function apGardeFou(dt, phi, theta, V, hag) {
+  const g = glider, p = g.pos, Z = zonesCourantes();
+  AP.crowCmd = 0;
+  // 1) rentrer se poser quand il ne reste que la hauteur pour rejoindre la zone d'atterrissage
+  if (Z.att) {
+    const [cx, cz] = zCentre(Z.att), gc = surfH(cx, cz), hz = p.y - gc, d = Math.hypot(cx - p.x, cz - p.z);
+    const vent = -((cx - p.x) * WIND.dx + (cz - p.z) * WIND.dz) / Math.max(d, 1) * S.wind;   // vent de face sur le trajet
+    const finesse = 9 * clamp((g.trimV - Math.max(0, vent)) / g.trimV, 0.3, 1);
+    const hReq = d / finesse + S.apReserve;
+    if (!AP.atterro && GAME.flightT > 8 && hz < hReq && !(AP.phase === 'spirale' && AP.te > 0.8)) { AP.atterro = 'retour'; showMsg('Pilote auto', 'Retour à la zone d’atterrissage', 2.5); }
+    if (AP.atterro) { apAtterrir(dt, phi, theta, V, Z.att, cx, cz, hz, d); return true; }
+  }
+  // 2) rester dans la zone de recherche
+  if (Z.rech) {
+    const dedans = zDans(Z.rech, p.x, p.z), bord = zBord(Z.rech, p.x, p.z);
+    if (!dedans && bord > 15) AP.horsZone = true;
+    if (AP.horsZone && dedans && bord > 35) AP.horsZone = false;
+    if (AP.horsZone) {
+      if (AP.phase === 'spirale') { AP.phase = 'recherche'; AP.att = AP.t + 10; AP.wp = null; }
+      const [cx, cz] = zCentre(Z.rech);
+      if (hag > S.apPlafond - 10) { AP.crowCmd = clamp((hag - S.apPlafond + 10) / 20, 0, 1); AP.vPlancher = g.trimV * 1.6; }
+      apPilote(dt, phi, theta, apVers(cx - p.x, cz - p.z, V, 35), g.trimV * 1.15, null, (AP.mode === 'ia' ? 'IA · ' : '') + 'retour dans la zone de recherche');
+      return true;
+    }
+  }
+  // 3) plafond : aérofreins et vitesse au-dessus (en pente forte, l'ascendance ne lâche pas un planeur léger)
+  if (hag > S.apPlafond - 10) {
+    const e = hag - S.apPlafond + 10;
+    AP.crowCmd = clamp(e / 20, 0, 1); AP.vPlancher = g.trimV * clamp(1.15 + e / 40, 1.15, 2.2);
+    if (AP.phase === 'spirale') { AP.phase = 'recherche'; AP.att = AP.t + 20; AP.wp = null; }
+  }
+  return false;
+}
+function apAtterrir(dt, phi, theta, V, P, cx, cz, hz, d) {
+  const g = glider, p = g.pos, hag = apHag(p), Wx = WIND.dx, Wz = WIND.dz, vMin = g.trimV * 0.78;
+  const dansZone = zDans(P, p.x, p.z);
+  let bank = 0, vC = g.trimV, crow = 0, lab = '', thFix = null;
+  // point d'entrée de la finale : sous le vent de la zone (la finale se fait face au vent)
+  const Lf = clamp(hz * 6, 60, 220), ex = cx + Wx * Lf, ez = cz + Wz * Lf;   // finesse ≈ 6 aérofreins sortis
+  if (AP.atterro === 'retour') {
+    if (hz > 32) {
+      if (d > 45) { bank = apVers(cx - p.x, cz - p.z, V, 30); lab = 'retour à la zone d’atterrissage'; }
+      else { bank = -30; lab = 'descente en cercles au-dessus de la zone'; }
+      crow = d < 80 && (hz > 70 || AP.te > 0) ? 0.7 : 0;   // si ça monte encore au-dessus de la zone, aérofreins
+    } else AP.atterro = hz < d / 6 + 3 ? 'finale' : 'vent arrière';   // trop bas pour un tour de piste : approche directe
+  }
+  if (AP.atterro === 'vent arrière') {
+    bank = apVers(ex - p.x, ez - p.z, V, 30); lab = 'approche · branche vent arrière';
+    if (Math.hypot(ex - p.x, ez - p.z) < 35 || hz < 15 || hz < Math.hypot(cx - p.x, cz - p.z) / 6 + 3) AP.atterro = 'finale';
+  }
+  if (AP.atterro === 'finale') {
+    // trajectoire de descente (pente ≈ 1/7) vers un point visé un peu avant le centre (le planeur flotte puis glisse au sol)
+    const ax = cx + Wx * 12, az = cz + Wz * 12, dc = Math.hypot(ax - p.x, az - p.z), hVoulu = dc / 7 + 0.5;
+    bank = clamp(apVers(ax - p.x, az - p.z, V, 20), -20, 20);
+    crow = clamp(0.3 + (hz - hVoulu) / 4, 0, 1); vC = vMin * 1.2; lab = 'finale face au vent';
+    const avance = (ax - p.x) * -Wx + (az - p.z) * -Wz;   // distance restante dans l'axe du vent
+    if (avance < -8 && hz > 10) AP.atterro = 'vent arrière';   // déjà passé : remise de gaz… sans moteur, on refait un tour
+    if (hag < 2.5) { bank = 0; thFix = 3 * DEG; crow = 0.7; lab = 'arrondi'; }
+  }
+  AP.crowCmd = crow;
+  apPilote(dt, phi, theta, bank, vC, thFix, (AP.mode === 'ia' ? 'IA · ' : '') + 'atterrissage · ' + lab + (dansZone ? '' : ''));
+}
 // boucle interne : inclinaison → ailerons (+ dérive coordonnée), vitesse → assiette → profondeur
 function apPilote(dt, phi, theta, bankDeg, vC, thetaFix, label) {
   const g = glider, w = g.w;
   AP.bankCmd = approach(AP.bankCmd, bankDeg, AP.k.vInc * dt); AP.vCmd = vC;
   const vMin = g.trimV * 0.78 / Math.sqrt(Math.max(0.3, Math.cos(AP.bankCmd * DEG)));
-  const vc = Math.max(vC, vMin);
+  const vc = Math.max(vC, vMin, AP.vPlancher || 0);
   const ailBrut = clamp(AP.k.ail * (AP.bankCmd * DEG - phi) - AP.k.p * w.x, -1, 1);
   AP.ailF += (ailBrut - AP.ailF) * Math.min(1, dt / Math.max(AP.k.filt, 1e-3));   // lissage : pas de tremblement des ailerons
   const ail = AP.ailF;
@@ -2373,7 +2615,7 @@ function apPilote(dt, phi, theta, bankDeg, vC, thetaFix, label) {
   AP.intE = clamp(AP.intE + er * dt * 0.6, -0.4, 0.4);
   const ele = clamp(2.5 * er + AP.intE - 0.5 * w.z + 0.35 * (1 / Math.max(0.5, Math.cos(phi)) - 1), -1, 1);
   const rud = clamp(0.35 * ail - 0.6 * w.y * 0, -1, 1);
-  IN.ail = ail; IN.ele = ele; IN.rud = rud; IN.crow = 0;
+  IN.ail = ail; IN.ele = ele; IN.rud = rud; IN.crow = AP.crowCmd || 0;
   AP.phase = AP.phase || ''; AP.label = label;
 }
 function bestKey() { return (S.map !== 'colline' ? S.map + '|' : '') + S.mode + ':' + glider.def.id + (S.mode === 'f3f' ? ':' + S.ballast : ''); }
@@ -2602,6 +2844,7 @@ function buildMenu() {
     save(); refreshPadUI();
   };
   buildMapTable();
+  buildZonesUI();
   syncCards(); syncSegs();
 }
 function syncCards() { document.querySelectorAll('.gcard').forEach(c => c.classList.toggle('on', c.dataset.id === S.glider)); }
@@ -3106,6 +3349,7 @@ function drawRadar(on) {
   ctx.strokeStyle = 'rgba(255,190,110,0.7)'; ctx.lineWidth = 1.5; ctx.beginPath();
   if (MAP.edge) for (let x = -900; x <= 900; x += 30) { const [sx, sy] = P(x, MAP.edge(x)); if (x === -900) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy); }
   ctx.stroke();
+  zRadar(ctx, P);
   const gy = glider.pos.y; ctx.font = '10px system-ui,sans-serif';
   for (const th of TH.list) {
     const env = Math.sin(Math.PI * clamp(th.age / th.life, 0, 1)), s = th.w * S.thermalStr * TH.sun * env;
@@ -3247,7 +3491,7 @@ setTimeout(() => {
   console.log('PenteSim prêt en', Math.round(performance.now() - tStart), 'ms');
   refreshPadUI();
   requestAnimationFrame(frame);
-  window.SIM = { get glider() { return glider; }, AP, IA, iaCharger, iaReset, apUpdate, apToggle, airAdvance, PILOT, MAP, DT, S, GAME, WB, windBase, turbAt, AIR, ROUGH, rough, WOBS, TIN, WCAL, ridgeAt, launch, toHand, height, baseHeight, TH, IN, F3F, setGlider, camera, renderer, scene, world, updateBirds, thermalsUpdate, thermalsInit, thermalLift, MAP, SP, openSpotUI, setSpotPoint, generateSpot, waterLevel };
+  window.SIM = { get glider() { return glider; }, AP, IA, zonesExemple, zonesCourantes, zDans, iaCharger, iaReset, apUpdate, apToggle, airAdvance, PILOT, MAP, DT, S, GAME, WB, windBase, turbAt, AIR, ROUGH, rough, WOBS, TIN, WCAL, ridgeAt, launch, toHand, height, baseHeight, TH, IN, F3F, setGlider, camera, renderer, scene, world, updateBirds, thermalsUpdate, thermalsInit, thermalLift, MAP, SP, openSpotUI, setSpotPoint, generateSpot, waterLevel };
 }, 30);
 </script>
 </body>
