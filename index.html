@@ -154,7 +154,7 @@ kbd{font:11px ui-monospace,Consolas,monospace;background:rgba(255,255,255,.1);bo
   <div id="msg"><div id="msgT"></div><div id="msgS"></div></div>
   <div id="padTag"></div>
   <canvas id="radar" class="glass hidden" width="210" height="210"></canvas>
-  <div id="keys"><kbd>Échap</kbd> menu · <kbd>Espace</kbd> lancer · <kbd>R</kbd> replacer · <kbd>C</kbd> caméra · <kbd>T</kbd> thermiques · <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> modes · <kbd>P</kbd> pause</div>
+  <div id="keys"><kbd>Échap</kbd> menu · <kbd>Espace</kbd> lancer · <kbd>R</kbd> replacer · <kbd>C</kbd> caméra · <kbd>T</kbd> thermiques · <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> modes · <kbd>P</kbd> pause · <kbd>I</kbd> pilote auto</div>
 </div>
 
 <div id="menu">
@@ -249,7 +249,7 @@ kbd{font:11px ui-monospace,Consolas,monospace;background:rgba(255,255,255,.1);bo
       </section>
     </div>
     <div class="foot">
-      <div class="k">Clavier : <kbd>←</kbd><kbd>→</kbd> ailerons · <kbd>↑</kbd><kbd>↓</kbd> profondeur · <kbd>Q</kbd><kbd>D</kbd> dérive · <kbd>Z</kbd><kbd>S</kbd> aérofreins · <kbd>Espace</kbd> lancer · <kbd>R</kbd> replacer · <kbd>C</kbd> caméra · <kbd>T</kbd> thermiques · <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> modes · <kbd>P</kbd> pause</div>
+      <div class="k">Clavier : <kbd>←</kbd><kbd>→</kbd> ailerons · <kbd>↑</kbd><kbd>↓</kbd> profondeur · <kbd>Q</kbd><kbd>D</kbd> dérive · <kbd>Z</kbd><kbd>S</kbd> aérofreins · <kbd>Espace</kbd> lancer · <kbd>R</kbd> replacer · <kbd>C</kbd> caméra · <kbd>T</kbd> thermiques · <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> modes · <kbd>P</kbd> pause · <kbd>I</kbd> pilote auto</div>
       <button class="primary" id="btnFly">Voler ▸</button>
     </div>
   </div>
@@ -843,6 +843,50 @@ const GLIDERS = [
       [-0.200, 0.018, 0.021, -0.008], [-0.300, 0.011, 0.012, -0.002], [-0.600, 0.009, 0.009, 0.004], [-0.880, 0.0075, 0.0075, 0.008],
       [-0.950, 0.003, 0.003, 0.009]] },
     rates: { ail: 0, ele: 12, rud: 30, crowAil: 0, crowFlap: 0, crowEle: 0, flapAil: 0 }
+  },
+  {
+    id: 'f5j', name: 'F5J 3,8 m (motoplaneur de durée)', cat: 'Thermique · F5J · moteur', tailName: 'empennage en croix, poutre carbone',
+    desc: "Motoplaneur de durée F5J : 30 s de montée moteur au maximum, puis plané pur. Grand allongement, 1,4 kg, 4 volets. Planeur de référence de l'IA de vol à voile.",
+    mass: 1.4, margin: 0.12, crashV: 4.5, crashSpeed: 16, diff: 0.5, trimSpeed: 7.8, launch: 'main',
+    motor: { thrust: 22, vmax: 28, prop: 0.17, eleMix: 1.0 },
+    paint: { finText: 'F5J', finTextColor: '#ffffff', top: 0xf6f6f2, bottom: 'carbon', fin: 0x00897b,
+      bands: [{ a: 0.88, b: 1.01, top: 0x00897b, bot: 0x00897b }, { a: 0.84, b: 0.86, top: 0x00897b }, { a: 0.32, b: 0.38, bot: 0x00897b, slant: 0.4 }],
+      tail: { top: 0xf6f6f2, bottom: 'carbon', bands: [{ a: 0.75, b: 1.01, top: 0x00897b, bot: 0x00897b }] } },
+    airfoil: { a0: -3.3 * DEG, clmax: 1.25, clmin: 0.55, cd0: 0.0105, cm0: -0.065, e: 0.92, th: 0.085, cam: 0.03 },
+    wing: { root: [0, 0, 0], inc: 1.0, sections: [
+      { span: 0.75, c0: 0.215, c1: 0.205, sweep: 0, dih: 2, twist: 0, ctrl: 'flap', cf: 0.24 },
+      { span: 0.70, c0: 0.205, c1: 0.16, sweep: 1.5, dih: 3.5, twist: -0.5, ctrl: 'ail', cf: 0.24 },
+      { span: 0.30, c0: 0.16, c1: 0.10, sweep: 4, dih: 7, twist: -1.2, ctrl: 'ail', cf: 0.24 },
+      { span: 0.15, c0: 0.10, round: true, dih: 9, twist: -1.8, ctrl: 'ail', cf: 0.24 }] },
+    stab: { root: [-1.12, 0.008, 0], sections: [{ span: 0.30, c0: 0.13, c1: 0.09, sweep: 6, dih: 0, ctrl: 'ele', cf: 0.4 }, { span: 0.05, c0: 0.09, round: true, ctrl: 'ele', cf: 0.4 }] },
+    fin: { root: [-1.07, 0.008, 0], sections: [{ span: 0.25, c0: 0.18, c1: 0.09, sweep: 22, ctrl: 'rud', cf: 0.45 }] },
+    fuse: { color: 0xf6f6f2, carbonFrom: 0.20, canopy: [0.40, 0.12], bulge: 0.006, st: [
+      [0.520, 0.0015, 0.0015, -0.012], [0.510, 0.009, 0.010, -0.012], [0.490, 0.015, 0.017, -0.012], [0.450, 0.020, 0.024, -0.011],
+      [0.340, 0.023, 0.029, -0.010], [0.180, 0.023, 0.029, -0.011], [0.040, 0.021, 0.026, -0.012], [-0.100, 0.016, 0.019, -0.008],
+      [-0.250, 0.010, 0.011, -0.002], [-0.420, 0.0075, 0.0075, 0.002], [-0.750, 0.0062, 0.0062, 0.005], [-1.100, 0.0052, 0.0052, 0.007],
+      [-1.160, 0.002, 0.002, 0.007]] },
+    rates: { ail: 22, ele: 12, rud: 28, crowAil: 14, crowFlap: 55, crowEle: 0, flapAil: 11 }
+  },
+  {
+    id: 'flamingo', name: 'Flamingo 2006 2,85 m (Tangent / Graupner)', cat: 'Thermique / pente · 4 volets', tailName: 'empennage en croix',
+    desc: "Planeur moulé de 2,85 m, 55 dm², ≈ 2,5 kg, profil HQ 2.5/10 (données revendeurs ; traînée et portance estimées). Lourd et rapide : à l'aise en pente, il lui faut de bonnes bulles en plaine.",
+    mass: 2.5, margin: 0.10, crashV: 4, crashSpeed: 18, diff: 0.45, trimSpeed: 10.5, launch: 'main',
+    paint: { finText: 'FLAMINGO', finTextColor: '#ffffff', top: 0xffffff, bottom: 0xffffff, fin: 0xe6007e,
+      bands: [{ a: 0.84, b: 1.01, top: 0xe6007e, bot: 0xe6007e }, { a: 0.42, b: 0.48, bot: 0xe6007e, slant: 0.3 }, { a: 0.66, b: 0.70, top: 0xe6007e }],
+      tail: { top: 0xffffff, bottom: 0xffffff, bands: [{ a: 0.72, b: 1.01, top: 0xe6007e, bot: 0xe6007e }] } },
+    airfoil: { a0: -2.3 * DEG, clmax: 1.15, clmin: 0.6, cd0: 0.0105, cm0: -0.045, e: 0.9, th: 0.10, cam: 0.025 },
+    wing: { root: [0, 0, 0], inc: 1.0, sections: [
+      { span: 0.55, c0: 0.23, c1: 0.215, sweep: 0, dih: 2.5, twist: 0, ctrl: 'flap', cf: 0.25 },
+      { span: 0.55, c0: 0.215, c1: 0.17, sweep: 1.5, dih: 2.5, twist: -0.5, ctrl: 'ail', cf: 0.25 },
+      { span: 0.325, c0: 0.17, c1: 0.10, sweep: 6, dih: 5, twist: -1.5, ctrl: 'ail', cf: 0.25 }] },
+    stab: { root: [-0.93, 0.010, 0], sections: [{ span: 0.28, c0: 0.14, c1: 0.10, sweep: 8, dih: 0, ctrl: 'ele', cf: 0.38 }] },
+    fin: { root: [-0.87, 0.012, 0], sections: [{ span: 0.22, c0: 0.19, c1: 0.10, sweep: 30, ctrl: 'rud', cf: 0.42 }] },
+    fuse: { color: 0xffffff, canopy: [0.36, 0.14], bulge: 0.012, st: [
+      [0.420, 0.002, 0.002, -0.016], [0.414, 0.010, 0.011, -0.016], [0.400, 0.018, 0.020, -0.015], [0.370, 0.026, 0.029, -0.013],
+      [0.300, 0.034, 0.038, -0.011], [0.180, 0.037, 0.042, -0.011], [0.040, 0.035, 0.040, -0.013], [-0.080, 0.030, 0.033, -0.013],
+      [-0.200, 0.021, 0.022, -0.008], [-0.320, 0.015, 0.015, -0.002], [-0.550, 0.012, 0.012, 0.004], [-0.850, 0.0100, 0.0100, 0.009],
+      [-0.990, 0.008, 0.008, 0.012], [-1.020, 0.003, 0.003, 0.013]] },
+    rates: { ail: 22, ele: 10, rud: 22, crowAil: 16, crowFlap: 55, crowEle: 0, flapAil: 9 }
   },
   {
     id: 'dlg', name: 'DLG / F3K 1,5 m', cat: 'Thermique · lancer main', tailName: 'poutre carbone, empennage classique',
@@ -1956,6 +2000,7 @@ addEventListener('keydown', e => {
   else if (e.code === 'KeyM') toggleMotor();
   else if (/^(Digit|Numpad)[123]$/.test(e.code)) setFlightMode(+e.code.slice(-1) - 1);
   else if (e.code === 'KeyT') { S.showThermals = !S.showThermals; save(); syncInputs(); showMsg(S.showThermals ? 'Thermiques visibles' : 'Thermiques masqués', S.showThermals ? 'colonnes vertes = ascendances · radar en bas à droite' : '', 2); }
+  else if (e.code === 'KeyI') apToggle();
   else if (e.code === 'KeyH') { S.showHud = !S.showHud; save(); applyHudVis(); }
 });
 addEventListener('keyup', e => keys.delete(e.code));
@@ -2110,6 +2155,140 @@ function toggleMotor() {
   if (!glider.def.motor || GAME.state !== 'flying') return;
   glider.motorOn = !glider.motorOn;
 }
+// =====================================================================
+//  Pilote automatique « IA de vol à voile » (touche I)
+//  Mêmes capteurs qu'un vrai planeur autonome : attitude, vitesse air, vario énergie totale,
+//  GPS, vent estimé au décollage et carte du relief. Il ne voit PAS les thermiques :
+//  il les sent au vario, les enroule (centrage de Reichmann) et les quitte quand elles faiblissent.
+//  En pente, il cherche sur la carte du relief la ligne où l'air remonte le mieux et y fait
+//  des allers-retours, demi-tours toujours face au vent.
+// =====================================================================
+const AP = { on: false, phase: '', t: 0, te: 0, e0: null, ved: 0, sens: 1, ligne: 60, ligneT: -1, spT: 0, spH: [], att: 0,
+  wp: null, wpT: 0, demiTour: 0, intE: 0, vPrev: 0, teP: 0, motorT: 0, handT: 0, bankCmd: 0, vCmd: 0, rnd: rng(7) };
+const _af = new V3(), _au = new V3(), _ar = new V3();
+function apToggle(force) {
+  AP.on = force !== undefined ? force : !AP.on;
+  AP.phase = ''; AP.e0 = null; AP.intE = 0; AP.handT = 0;
+  showMsg(AP.on ? 'Pilote automatique' : 'Pilote automatique coupé', AP.on ? 'I pour reprendre la main · il lance tout seul' : '', 2.5);
+}
+function apHag(p) { return p.y - surfH(p.x, p.z); }
+// angle signé (rad) pour tourner du cap actuel vers la direction (dx, dz) : + = à droite
+function apErr(dx, dz) { const n = Math.hypot(dx, dz) || 1; dx /= n; dz /= n; return Math.atan2(dx * _ar.x + dz * _ar.z, dx * _af.x + dz * _af.z); }
+// direction air à tenir pour suivre une route sol (dx, dz) malgré le vent
+function apCrabe(dx, dz, V) {
+  const n = Math.hypot(dx, dz) || 1; dx /= n; dz /= n;
+  const wx = WIND.dx * S.wind, wz = WIND.dz * S.wind, trav = wx * -dz + wz * dx;   // vent de travers (vers la droite de la route)
+  const a = -Math.asin(clamp(trav / Math.max(V, 1), -0.9, 0.9));
+  const c = Math.cos(a), s = Math.sin(a);
+  return [dx * c - dz * s, dz * c + dx * s];
+}
+// inclinaison pour rejoindre un cap : proportionnelle à l'erreur, freinée par le taux de virage (sinon ça oscille)
+function apCap(err, bankMax) { const lacet = glider.w.y * 57.3; return clamp(40 * err + 0.6 * lacet, -bankMax, bankMax); }
+function apVers(dx, dz, V, bankMax = 30) { const [cx, cz] = apCrabe(dx, dz, V); return apCap(apErr(cx, cz), bankMax); }
+// ligne d'ascendance de pente d'après la carte du relief (pas d'après le vent réel)
+function apLignePente(hag) {
+  let best = -1e9, bd = 60;
+  for (let d = -20; d <= 220; d += 10) {
+    const x = PILOT.x - WIND.dx * d, z = PILOT.z - WIND.dz * d, g = surfH(x, z);
+    const r = ridgeAt(x, z, g, Math.max(15, hag), WIND.dx, WIND.dz).lift - 0.002 * d;
+    if (r > best) { best = r; bd = d; }
+  }
+  return bd;
+}
+function apUpdate(dt) {
+  const g = glider;
+  if (GAME.state === 'hand') {   // au sol : il relance tout seul
+    AP.handT += dt; AP.e0 = null; AP.phase = ''; AP.att = AP.t + 4; AP.intE = 0; AP.demiTour = 0;
+    if (AP.handT > 1.5) { AP.handT = 0; launch(); }
+    return;
+  }
+  if (GAME.state !== 'flying') { AP.handT = 0; return; }
+  AP.t += dt;
+  const q = g.q, p = g.pos;
+  _af.copy(X_AXIS).applyQuaternion(q); _au.set(0, 1, 0).applyQuaternion(q); _ar.set(0, 0, 1).applyQuaternion(q);
+  const phi = Math.atan2(-_ar.y, _au.y), theta = Math.asin(clamp(_af.y, -1, 1));
+  const fh = Math.hypot(_af.x, _af.z) || 1; _af.y = 0; _af.x /= fh; _af.z /= fh; _ar.set(-_af.z, 0, _af.x);
+  const V = g.airspeed, hag = apHag(p), Vt = g.trimV;
+  // vario énergie totale (filtré ≈ 1 s) : la vitesse échangée contre de l'altitude ne compte pas
+  const e = p.y + V * V / (2 * G);
+  if (AP.e0 === null) AP.e0 = e;
+  const teRaw = (e - AP.e0) / Math.max(dt, 1e-3); AP.e0 = e;
+  AP.te += (clamp(teRaw, -15, 15) - AP.te) * Math.min(1, dt / 1.0);
+  const dxP = p.x - PILOT.x, dzP = p.z - PILOT.z, dist = Math.hypot(dxP, dzP);
+  const pente = !MAP.flat && S.mode !== 'thermique' && S.wind >= 3;
+  let bank = 0, vC = Vt * 1.05, label = '';
+
+  if (g.tow) {   // sandow : ailes à plat, cabré modéré ; le largage est automatique au-dessus du piquet
+    return apPilote(dt, phi, theta, apVers(-WIND.dx, -WIND.dz, V, 10), Vt * 1.3, 18 * DEG, 'montée au sandow');
+  }
+  if (g.motorOn) {   // montée moteur (F5J) : 30 s au maximum, coupée à 150 m
+    AP.motorT += dt; label = 'montée moteur';
+    bank = apVers(-WIND.dx, -WIND.dz, V, 15);
+    if (AP.motorT > 30 || hag > 150) { g.motorOn = false; AP.motorT = 0; }
+    return apPilote(dt, phi, theta, bank, Vt * 1.3, 30 * DEG, label);
+  }
+  AP.motorT = 0;
+  if (pente) {
+    // --- vol de pente : allers-retours sur la ligne d'ascendance, demi-tours face au vent ---
+    if (AP.t - AP.ligneT > 2) { AP.ligne += (apLignePente(Math.min(hag, 50)) - AP.ligne) * 0.3; AP.ligneT = AP.t; }
+    const ax = -WIND.dz, az = WIND.dx;   // axe de la crête (perpendiculaire au vent)
+    const le = dxP * ax + dzP * az, ecart = -(dxP * WIND.dx + dzP * WIND.dz) - AP.ligne;   // le long de la crête / au vent de la ligne
+    if (le * AP.sens > 160) {   // bout de la ligne : demi-tour, toujours face au vent (jamais vers la pente)
+      AP.sens = -AP.sens;
+      AP.demiTour = -(WIND.dx * _ar.x + WIND.dz * _ar.z) > 0 ? 1 : -1;   // +1 : le vent vient de la droite
+    }
+    let rx = ax * AP.sens, rz = az * AP.sens;
+    const corr = clamp(ecart / 60, -0.8, 0.6);   // trop au vent → revenir vers la pente (sans tourner le dos au vent)
+    rx += WIND.dx * corr; rz += WIND.dz * corr;
+    const err = apErr(...apCrabe(rx, rz, V));
+    let b = apCap(err, 35);
+    if (AP.demiTour) { if (Math.abs(err) > 0.6) b = 35 * AP.demiTour; else AP.demiTour = 0; }
+    bank = b; vC = Vt * 1.1 + 0.15 * S.wind + Math.max(0, hag - 180) * 0.08;   // trop haut : on accélère pour rester bien visible
+    label = 'pente · ligne à ' + AP.ligne.toFixed(0) + ' m';
+  } else {
+    // --- thermique : recherche, enroulement, sortie ---
+    if (AP.phase !== 'spirale') {
+      if (AP.te > 0.5 && AP.t > AP.att && dist < 380 && hag > 12) { AP.phase = 'spirale'; AP.spT = AP.t; AP.spH = []; AP.teP = AP.te; AP.sens = AP.rnd() < 0.5 ? 1 : -1; }
+    }
+    if (AP.phase === 'spirale') {
+      AP.spH.push(AP.te); if (AP.spH.length > 25 / dt) AP.spH.shift();
+      const moy = AP.spH.reduce((a, b) => a + b, 0) / AP.spH.length;
+      const tend = AP.te - AP.teP; AP.teP = AP.te;
+      bank = AP.sens * (35 + (tend < 0 ? 10 : -12)); vC = Vt * 1.0;
+      label = 'enroulement · ' + (moy >= 0 ? '+' : '') + moy.toFixed(1) + ' m/s';
+      if ((AP.t - AP.spT > 20 && moy < 0.1) || dist > 420 || hag > 320) { AP.phase = 'recherche'; AP.att = AP.t + 12; AP.wp = null; }
+    } else {
+      AP.phase = 'recherche';
+      // points de recherche au vent du pilote (les bulles dérivent vers lui), on rentre si on s'éloigne
+      if (!AP.wp || AP.t > AP.wpT || Math.hypot(p.x - AP.wp[0], p.z - AP.wp[1]) < 30) {
+        const a = AP.rnd() * Math.PI * 2, d = 60 + AP.rnd() * 220;
+        AP.wp = [PILOT.x - WIND.dx * Math.min(S.wind, 6) * 25 + Math.cos(a) * d, PILOT.z - WIND.dz * Math.min(S.wind, 6) * 25 + Math.sin(a) * d];
+        AP.wpT = AP.t + 45;
+      }
+      let tx = AP.wp[0] - p.x, tz = AP.wp[1] - p.z;
+      if (dist > 350) { tx = -dxP; tz = -dzP; }
+      bank = apVers(tx, tz, V, 30); vC = Vt * 1.12 + 0.2 * S.wind;
+      label = 'recherche de thermique';
+    }
+  }
+  if (hag < 6 && !pente) { bank = apVers(-WIND.dx, -WIND.dz, V, 15); label = 'atterrissage'; }
+  return apPilote(dt, phi, theta, bank, vC, null, label);
+}
+// boucle interne : inclinaison → ailerons (+ dérive coordonnée), vitesse → assiette → profondeur
+function apPilote(dt, phi, theta, bankDeg, vC, thetaFix, label) {
+  const g = glider, w = g.w;
+  AP.bankCmd = approach(AP.bankCmd, bankDeg, 40 * dt); AP.vCmd = vC;
+  const vMin = g.trimV * 0.78 / Math.sqrt(Math.max(0.3, Math.cos(AP.bankCmd * DEG)));
+  const vc = Math.max(vC, vMin);
+  const ail = clamp(2.2 * (AP.bankCmd * DEG - phi) - 0.35 * w.x, -1, 1);
+  const thC = thetaFix !== null ? thetaFix : clamp(-2.5 * DEG + 1.6 * DEG * (g.airspeed - vc), -25 * DEG, 15 * DEG);
+  const er = thC - theta;
+  AP.intE = clamp(AP.intE + er * dt * 0.6, -0.4, 0.4);
+  const ele = clamp(2.5 * er + AP.intE - 0.5 * w.z + 0.35 * (1 / Math.max(0.5, Math.cos(phi)) - 1), -1, 1);
+  const rud = clamp(0.35 * ail - 0.6 * w.y * 0, -1, 1);
+  IN.ail = ail; IN.ele = ele; IN.rud = rud; IN.crow = 0;
+  AP.phase = AP.phase || ''; AP.label = label;
+}
 function bestKey() { return (S.map !== 'colline' ? S.map + '|' : '') + S.mode + ':' + glider.def.id + (S.mode === 'f3f' ? ':' + S.ballast : ''); }
 function f3fUpdate(prevX, x, tPrev, tNow) {
   const A = 50, B = -50;
@@ -2222,7 +2401,7 @@ function updateHUD(dt) {
   $('hDist').textContent = g.pos.distanceTo(PILOT_EYE).toFixed(0);
   $('hTime').textContent = fmtTime(GAME.flightT);
   $('hWind').textContent = WOBS.spd.toFixed(1);
-  $('hCam').textContent = CAM_NAMES[S.cam] + ' · ' + FM_NAMES[S.fmIdx] + (GAME.paused ? ' · pause' : '') + (glider.motorOn ? ' · MOTEUR' : '') + (glider.tow ? ' · SANDOW' : '');
+  $('hCam').textContent = CAM_NAMES[S.cam] + ' · ' + FM_NAMES[S.fmIdx] + (GAME.paused ? ' · pause' : '') + (glider.motorOn ? ' · MOTEUR' : '') + (glider.tow ? ' · SANDOW' : '') + (AP.on ? ' · AUTO : ' + (AP.label || '…') : '');
   $('padTag').textContent = IN.pad ? '🎮 ' + IN.pad.id.replace(/\(.*?\)/g, '').trim().slice(0, 40) : 'Clavier (aucune radio détectée)';
   const task = $('task');
   if (S.mode === 'libre') task.classList.add('hidden');
@@ -2905,6 +3084,7 @@ function frame(now) {
   updateInput(dt);
   const running = !GAME.menu && !GAME.paused;
   if (running) {
+    if (AP.on) apUpdate(dt);
     glider.mix(IN);
     if (GAME.state === 'hand') { placeHand(); airAdvance(dt); GAME.simT += dt; }
     else {
@@ -2980,7 +3160,7 @@ setTimeout(() => {
   console.log('PenteSim prêt en', Math.round(performance.now() - tStart), 'ms');
   refreshPadUI();
   requestAnimationFrame(frame);
-  window.SIM = { get glider() { return glider; }, S, GAME, WB, windBase, turbAt, AIR, ROUGH, rough, WOBS, TIN, WCAL, ridgeAt, launch, toHand, height, baseHeight, TH, IN, F3F, setGlider, camera, renderer, scene, world, updateBirds, thermalsUpdate, thermalsInit, thermalLift, MAP, SP, openSpotUI, setSpotPoint, generateSpot, waterLevel };
+  window.SIM = { get glider() { return glider; }, AP, apUpdate, apToggle, airAdvance, PILOT, MAP, DT, S, GAME, WB, windBase, turbAt, AIR, ROUGH, rough, WOBS, TIN, WCAL, ridgeAt, launch, toHand, height, baseHeight, TH, IN, F3F, setGlider, camera, renderer, scene, world, updateBirds, thermalsUpdate, thermalsInit, thermalLift, MAP, SP, openSpotUI, setSpotPoint, generateSpot, waterLevel };
 }, 30);
 </script>
 </body>
