@@ -2496,6 +2496,7 @@ function zEditeurDessin() {
   if (MAP.edge) { ctx.strokeStyle = 'rgba(255,190,110,0.8)'; ctx.lineWidth = 1.5; ctx.beginPath(); for (let x = -900; x <= 900; x += 30) { const [sx, sy] = zProj(x, MAP.edge(x)); if (x === -900) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy); } ctx.stroke(); }
   const z = zonesCourantes().brut;
   zDessinerPoly(ctx, z.rech, Z_COUL.rech, zProj, ZED.sel === 'rech');
+  if (z.rech && z.rech.length >= 3) zDessinerPasses(ctx, z.rech, zProj, -1, 1.6);   // passes du quadrillage prévues
   zDessinerPoly(ctx, z.att, Z_COUL.att, zProj, ZED.sel === 'att');
   ctx.font = '13px system-ui,sans-serif'; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,0.55)';
   const tx = (t, x, y, c) => { ctx.strokeText(t, x, y); ctx.fillStyle = c; ctx.fillText(t, x, y); };
@@ -2510,7 +2511,8 @@ function zEditeurDessin() {
   ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(16, W - 18); ctx.lineTo(16 + 200 * k, W - 18); ctx.stroke(); tx('200 m', 16, W - 26, '#fff');
   const n = (z[ZED.sel] || []).length;
   $('zoneInfo').textContent = (ZED.sel === 'rech' ? 'Zone de recherche' : "Zone d'atterrissage") + ' : ' +
-    (n === 0 ? 'cliquez sur la carte pour poser le premier sommet' : n < 3 ? `${n} sommet${n > 1 ? 's' : ''}, il en faut au moins 3` : `${n} sommets · active`);
+    (n === 0 ? 'cliquez sur la carte pour poser le premier sommet' : n < 3 ? `${n} sommet${n > 1 ? 's' : ''}, il en faut au moins 3` : `${n} sommets · active` +
+      (ZED.sel === 'rech' ? ` · quadrillage en ${zGrilleCache(z.rech).passes.length} passes de 70 m` + (zQuadrillageActif() ? '' : ' (ici, vent de pente : allers-retours le long de la crête à la place)') : ''));
 }
 function buildZonesUI() {
   const cv = $('zoneMap'); cv.width = cv.height = ZED.W;
@@ -2608,7 +2610,33 @@ function zonesChangees() {
   }
   zEditeurDessin();
 }
-function zRadar(ctx, P) { for (const [Pl, c] of [[zonesCourantes().rech, Z_COUL.rech], [zonesCourantes().att, Z_COUL.att]]) if (Pl) zDessinerPoly(ctx, Pl, c, P, false); }
+function zRadar(ctx, P) {
+  for (const [Pl, c] of [[zonesCourantes().rech, Z_COUL.rech], [zonesCourantes().att, Z_COUL.att]]) if (Pl) zDessinerPoly(ctx, Pl, c, P, false);
+  const Zr = zonesCourantes().rech;
+  if (Zr && zQuadrillageActif()) zDessinerPasses(ctx, Zr, P, AP.on && !AP.atterro ? AP.gI : -1, 1);
+}
+// le quadrillage sert en plaine / en mode thermique ; en pente, le pilote auto fait des allers-retours le long de la crête
+function zQuadrillageActif() { return MAP.flat || S.mode === 'thermique' || S.wind < 3; }
+const Z_CACHE = { cle: '', G: null };
+function zGrilleCache(P) { const G = zGrille(P); if (G.cle !== Z_CACHE.cle) { Z_CACHE.cle = G.cle; Z_CACHE.G = G; } return Z_CACHE.G; }
+// passes du quadrillage : pointillés, passe en cours en trait plein avec une flèche dans le sens de vol
+function zDessinerPasses(ctx, Zr, proj, iCourante, k) {
+  const G = zGrilleCache(Zr);
+  ctx.save(); ctx.lineCap = 'round';
+  G.passes.forEach((q, i) => {
+    const [x0, y0] = proj(...zPoint(G, q.o, q.t0)), [x1, y1] = proj(...zPoint(G, q.o, q.t1));
+    const cour = i === iCourante;
+    ctx.setLineDash(cour ? [] : [4 * k, 4 * k]); ctx.lineWidth = (cour ? 2.5 : 1) * k;
+    ctx.strokeStyle = cour ? '#ffe066' : 'rgba(180,255,200,0.55)';
+    ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+    if (cour) {   // flèche au bout vers lequel il vole
+      const [ax, ay, bx, by] = AP.gSens > 0 ? [x0, y0, x1, y1] : [x1, y1, x0, y0], a = Math.atan2(by - ay, bx - ax), L = 7 * k;
+      ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(bx - L * Math.cos(a - 0.5), by - L * Math.sin(a - 0.5));
+      ctx.moveTo(bx, by); ctx.lineTo(bx - L * Math.cos(a + 0.5), by - L * Math.sin(a + 0.5)); ctx.stroke();
+    }
+  });
+  ctx.restore();
+}
 // ---------- garde-fou du pilote auto ----------
 // Renvoie true si le garde-fou a pris la main (il a déjà appelé apPilote)
 // touche L : le pilote auto rentre se poser tout de suite (il prend la main si besoin) ; 2ᵉ appui : annule
