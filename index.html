@@ -157,7 +157,7 @@ kbd{font:11px ui-monospace,Consolas,monospace;background:rgba(255,255,255,.1);bo
   <div id="msg"><div id="msgT"></div><div id="msgS"></div></div>
   <div id="padTag"></div>
   <canvas id="radar" class="glass hidden" width="210" height="210"></canvas>
-  <div id="keys"><kbd>Échap</kbd> menu · <kbd>Espace</kbd> lancer · <kbd>R</kbd> replacer · <kbd>C</kbd> caméra · <kbd>T</kbd> thermiques · <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> modes · <kbd>P</kbd> pause · <kbd>I</kbd> pilote auto</div>
+  <div id="keys"><kbd>Échap</kbd> menu · <kbd>Espace</kbd> lancer · <kbd>R</kbd> replacer · <kbd>C</kbd> caméra · <kbd>T</kbd> thermiques · <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> modes · <kbd>P</kbd> pause · <kbd>I</kbd> pilote auto · <kbd>L</kbd> atterrir</div>
 </div>
 
 <div id="menu">
@@ -217,7 +217,7 @@ kbd{font:11px ui-monospace,Consolas,monospace;background:rgba(255,255,255,.1);bo
             <label class="check" style="margin-top:10px"><input type="checkbox" id="apZones"> Le pilote auto respecte les zones</label>
             <div class="field"><label>Plafond (hauteur max) <span id="apPlafondV"></span></label><input type="range" id="apPlafond" min="50" max="400" step="10"></div>
             <div class="field"><label>Réserve pour rentrer se poser <span id="apReserveV"></span></label><input type="range" id="apReserve" min="10" max="80" step="5"></div>
-            <p class="help"><b>Touche I</b> : IA entraînée → pilote classique → main au pilote. Les deux restent dans la <b style="color:#50e68c">zone de recherche</b>. Quand il ne leur reste que la hauteur pour rejoindre la <b style="color:#5aaaff">zone d'atterrissage</b> (finesse prudente, vent de face compté, plus la réserve), ils y rentrent, perdent la hauteur en cercles, font une approche face au vent aux aérofreins et se posent. Au-dessus du plafond, ils quittent l'ascendance et sortent les aérofreins. En vrai (catégorie ouverte) : 120 m maximum et planeur toujours en vue.</p>
+            <p class="help"><b>Touche I</b> : IA entraînée → pilote classique → main au pilote. <b>Touche L</b> : rentrer se poser tout de suite (2ᵉ appui : annuler). Les deux restent dans la <b style="color:#50e68c">zone de recherche</b>. Quand il ne leur reste que la hauteur pour rejoindre la <b style="color:#5aaaff">zone d'atterrissage</b> (finesse prudente, vent de face compté, plus la réserve), ils y rentrent, perdent la hauteur en cercles, font une approche face au vent aux aérofreins et se posent. Au-dessus du plafond, ils quittent l'ascendance et sortent les aérofreins. En vrai (catégorie ouverte) : 120 m maximum et planeur toujours en vue.</p>
           </div>
         </div>
       </section>
@@ -276,7 +276,7 @@ kbd{font:11px ui-monospace,Consolas,monospace;background:rgba(255,255,255,.1);bo
       </section>
     </div>
     <div class="foot">
-      <div class="k">Clavier : <kbd>←</kbd><kbd>→</kbd> ailerons · <kbd>↑</kbd><kbd>↓</kbd> profondeur · <kbd>Q</kbd><kbd>D</kbd> dérive · <kbd>Z</kbd><kbd>S</kbd> aérofreins · <kbd>Espace</kbd> lancer · <kbd>R</kbd> replacer · <kbd>C</kbd> caméra · <kbd>T</kbd> thermiques · <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> modes · <kbd>P</kbd> pause · <kbd>I</kbd> pilote auto</div>
+      <div class="k">Clavier : <kbd>←</kbd><kbd>→</kbd> ailerons · <kbd>↑</kbd><kbd>↓</kbd> profondeur · <kbd>Q</kbd><kbd>D</kbd> dérive · <kbd>Z</kbd><kbd>S</kbd> aérofreins · <kbd>Espace</kbd> lancer · <kbd>R</kbd> replacer · <kbd>C</kbd> caméra · <kbd>T</kbd> thermiques · <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> modes · <kbd>P</kbd> pause · <kbd>I</kbd> pilote auto · <kbd>L</kbd> atterrir</div>
       <button class="primary" id="btnFly">Voler ▸</button>
     </div>
   </div>
@@ -2029,6 +2029,7 @@ addEventListener('keydown', e => {
   else if (/^(Digit|Numpad)[123]$/.test(e.code)) setFlightMode(+e.code.slice(-1) - 1);
   else if (e.code === 'KeyT') { S.showThermals = !S.showThermals; save(); syncInputs(); showMsg(S.showThermals ? 'Thermiques visibles' : 'Thermiques masqués', S.showThermals ? 'colonnes vertes = ascendances · radar en bas à droite' : '', 2); }
   else if (e.code === 'KeyI') apToggle();
+  else if (e.code === 'KeyL') apAtterrirMaintenant();
   else if (e.code === 'KeyH') { S.showHud = !S.showHud; save(); applyHudVis(); }
 });
 addEventListener('keyup', e => keys.delete(e.code));
@@ -2232,12 +2233,13 @@ function apLignePente(hag) {
 function apUpdate(dt) {
   const g = glider;
   if (GAME.state === 'hand') {   // au sol : il relance tout seul
-    AP.handT += dt; AP.e0 = null; AP.phase = ''; AP.att = AP.t + 4; AP.intE = 0; AP.demiTour = 0; iaReset(); AP.atterro = null; AP.horsZone = false; AP.iaExploite = false; AP.gReprise = true; AP.teMoy = 0;
+    AP.handT += dt; AP.e0 = null; AP.phase = ''; AP.att = AP.t + 4; AP.intE = 0; AP.demiTour = 0; iaReset(); AP.atterro = null; AP.horsZone = false; AP.cercleT = undefined; AP.voletsRentres = false; AP.palierT = 0; AP.atterroForce = false; AP.iaExploite = false; AP.gReprise = true; AP.gI = undefined; AP.teMoy = 0;
     if (AP.handT > 1.5) { AP.handT = 0; launch(); }
     return;
   }
   if (GAME.state !== 'flying') { AP.handT = 0; if (GAME.state === 'landed' && GAME.endT > 3) toHand(); return; }
   AP.t += dt; AP.crowCmd = 0; AP.vPlancher = 0;
+  AP.vyF = (AP.vyF || 0) + (g.vel.y - (AP.vyF || 0)) * Math.min(1, dt / 1.0);   // vitesse verticale lissée (1 s)
   const q = g.q, p = g.pos;
   _af.copy(X_AXIS).applyQuaternion(q); _au.set(0, 1, 0).applyQuaternion(q); _ar.set(0, 0, 1).applyQuaternion(q);
   const phi = Math.atan2(-_ar.y, _au.y), theta = Math.asin(clamp(_af.y, -1, 1));
@@ -2451,7 +2453,8 @@ function zAlea(P, r = Math.random) {   // point au hasard dans la zone, à au mo
 function zonesExemple() {
   // recherche : grand polygone au vent du pilote ; atterrissage : carré de 50 m autour de la cible
   const ux = -WIND.dx, uz = -WIND.dz, vx = -uz, vz = ux, P = (a, b) => [Math.round(PILOT.x + ux * a + vx * b), Math.round(PILOT.z + uz * a + vz * b)];
-  const rech = MAP.edge && !MAP.flat ? [P(10, -330), P(230, -330), P(260, 0), P(230, 330), P(10, 330)] : [P(-40, -280), P(260, -320), P(380, 0), P(260, 320), P(-40, 280)];
+  const rech = MAP.edge && !MAP.flat ? [P(-50, -330), P(230, -330), P(260, 0), P(230, 330), P(-50, 330)]   // la crête est dedans : c'est là que ça porte
+     : [P(-40, -280), P(260, -320), P(380, 0), P(260, 320), P(-40, 280)];
   const att = [[TARGET.x - 25, TARGET.z - 25], [TARGET.x + 25, TARGET.z - 25], [TARGET.x + 25, TARGET.z + 25], [TARGET.x - 25, TARGET.z + 25]].map(p => p.map(Math.round));
   S.zones = S.zones || {}; S.zones[S.map] = { rech, att }; save(); zonesChangees();
 }
@@ -2557,9 +2560,11 @@ function zGrille(P) {
   return { passes, ux, uz, vx, vz, cle: JSON.stringify(P) + WIND.dx.toFixed(3) + WIND.dz.toFixed(3) };
 }
 function zPoint(G, o, t) { return [o * G.vx + t * G.ux, o * G.vz + t * G.uz]; }
-// reprend le quadrillage depuis la passe la plus proche, vers son bout le plus éloigné
+// reprise après un thermique : on continue la passe en cours, pour que le balayage avance dans toute la zone ;
+// on ne saute à la passe la plus proche que si on s'en est éloigné de plus de 2 passes
 function zReprendre(G, x, z) {
   const o = x * G.vx + z * G.vz, t = x * G.ux + z * G.uz;
+  if (AP.gI !== undefined && AP.gI < G.passes.length && Math.abs(G.passes[AP.gI].o - o) < 2 * Z_ESPACE) return;
   let i = 0; G.passes.forEach((q, k) => { if (Math.abs(q.o - o) < Math.abs(G.passes[i].o - o)) i = k; });
   const q = G.passes[i];
   AP.gI = i; AP.gSens = Math.abs(q.t1 - t) > Math.abs(q.t0 - t) ? 1 : -1;
@@ -2567,7 +2572,7 @@ function zReprendre(G, x, z) {
 }
 // cible à suivre sur la passe en cours (point « carotte » 60 m devant, pour rester sur la ligne)
 function zQuadriller(Zr, p) {
-  if (!AP.grille || AP.grille.cle !== zGrille(Zr).cle) { AP.grille = zGrille(Zr); zReprendre(AP.grille, p.x, p.z); }
+  if (!AP.grille || AP.grille.cle !== zGrille(Zr).cle) { AP.grille = zGrille(Zr); AP.gI = undefined; zReprendre(AP.grille, p.x, p.z); }
   const G = AP.grille, N = G.passes.length;
   if (AP.gReprise) { zReprendre(G, p.x, p.z); AP.gReprise = false; }
   let q = G.passes[AP.gI];
@@ -2606,25 +2611,44 @@ function zonesChangees() {
 function zRadar(ctx, P) { for (const [Pl, c] of [[zonesCourantes().rech, Z_COUL.rech], [zonesCourantes().att, Z_COUL.att]]) if (Pl) zDessinerPoly(ctx, Pl, c, P, false); }
 // ---------- garde-fou du pilote auto ----------
 // Renvoie true si le garde-fou a pris la main (il a déjà appelé apPilote)
+// touche L : le pilote auto rentre se poser tout de suite (il prend la main si besoin) ; 2ᵉ appui : annule
+function apAtterrirMaintenant() {
+  if (GAME.state !== 'flying') { showMsg('Atterrissage', 'Le planeur n\u2019est pas en vol', 1.5); return; }
+  if (AP.atterro) { AP.atterro = null; AP.atterroForce = false; AP.cercleT = undefined; AP.voletsRentres = false; showMsg('Atterrissage annulé', AP.on ? 'le pilote auto reprend la recherche' : '', 2); return; }
+  if (!AP.on) { AP.on = true; iaCharger(); }
+  AP.atterro = 'retour'; AP.atterroForce = true; AP.cercleT = undefined; AP.voletsRentres = false; AP.palierT = 0;
+  const z = (S.zones && S.zones[S.map]) || {};
+  showMsg('Atterrissage demandé', z.att && z.att.length >= 3 ? 'retour à la zone d\u2019atterrissage · L pour annuler' : 'pas de zone dessinée : sur la cible, face au vent · L pour annuler', 2.5);
+}
+// zone d'atterrissage à utiliser : celle dessinée, sinon un carré de 50 m autour de la cible du terrain
+function zAtt(Z) {
+  if (Z.att) return Z.att;
+  if (!AP.atterroForce) return null;
+  const z = (S.zones && S.zones[S.map]) || {};
+  if (z.att && z.att.length >= 3) return z.att;
+  return [[TARGET.x - 25, TARGET.z - 25], [TARGET.x + 25, TARGET.z - 25], [TARGET.x + 25, TARGET.z + 25], [TARGET.x - 25, TARGET.z + 25]];
+}
 function apGardeFou(dt, phi, theta, V, hag) {
   const g = glider, p = g.pos, Z = zonesCourantes();
   AP.crowCmd = 0;
   // 1) rentrer se poser quand il ne reste que la hauteur pour rejoindre la zone d'atterrissage
-  if (Z.att) {
-    const [cx, cz] = zCentre(Z.att), gc = surfH(cx, cz), hz = p.y - gc, d = Math.hypot(cx - p.x, cz - p.z);
+  const ZA = zAtt(Z);
+  if (ZA) {
+    const [cx, cz] = zCentre(ZA), gc = surfH(cx, cz), hz = p.y - gc, d = Math.hypot(cx - p.x, cz - p.z);
     const vent = -((cx - p.x) * WIND.dx + (cz - p.z) * WIND.dz) / Math.max(d, 1) * S.wind;   // vent de face sur le trajet
     const finesse = 9 * clamp((g.trimV - Math.max(0, vent)) / g.trimV, 0.3, 1);
     const hReq = d / finesse + S.apReserve;
     // on ne rentre que si ça ne monte plus (en pente, le planeur part souvent de la hauteur de la zone)
     if (!AP.atterro && GAME.flightT > 15 && hz < hReq && AP.teMoy < 0.1 && !(AP.phase === 'spirale' && AP.te > 0.8)) { AP.atterro = 'retour'; showMsg('Pilote auto', 'Retour à la zone d’atterrissage', 2.5); }
-    if (AP.atterro) { apAtterrir(dt, phi, theta, V, Z.att, cx, cz, hz, d); return true; }
+    if (AP.atterro) { apAtterrir(dt, phi, theta, V, ZA, cx, cz, hz, d); return true; }
   }
   // 2) rester dans la zone de recherche
   if (Z.rech) {
     const dedans = zDans(Z.rech, p.x, p.z), bord = zBord(Z.rech, p.x, p.z);
     const fx = p.x + g.vel.x * 5, fz = p.z + g.vel.z * 5, sortira = !zDans(Z.rech, fx, fz);   // où sera-t-il dans 5 s ?
-    if ((!dedans && bord > (AP.mode === 'ia' ? 10 : 30)) || (dedans && sortira && AP.mode === 'ia' && AP.phase !== 'spirale' && !AP.iaExploite)) AP.horsZone = true;
-    if (AP.horsZone && dedans && bord > 35) AP.horsZone = false;
+    // l'IA ne vole pas sur des lignes : on la laisse frôler le bord (20 m) avant de la ramener, sinon elle rebondit sans cesse
+    if ((!dedans && bord > (AP.mode === 'ia' ? 20 : 30)) || (dedans && sortira && bord < 5 && AP.mode === 'ia' && AP.phase !== 'spirale' && !AP.iaExploite)) AP.horsZone = true;
+    if (AP.horsZone && dedans && bord > 30) AP.horsZone = false;
     if (AP.horsZone) {
       if (AP.phase === 'spirale') { AP.phase = 'recherche'; AP.att = AP.t + 10; AP.wp = null; AP.gReprise = true; }
       if (AP.iaExploite) { AP.iaExploite = false; AP.gReprise = true; }
@@ -2636,9 +2660,11 @@ function apGardeFou(dt, phi, theta, V, hag) {
     }
   }
   // 3) plafond : aérofreins et vitesse au-dessus (en pente forte, l'ascendance ne lâche pas un planeur léger)
-  if (hag > S.apPlafond - 10) {
-    const e = hag - S.apPlafond + 10;
-    AP.crowCmd = clamp(e / 20, 0, 1); AP.vPlancher = g.trimV * clamp(1.15 + e / 40, 1.15, 2.2);
+  // hystérésis : les aérofreins sortent au plafond et ne rentrent que 20 m plus bas (pas de va-et-vient)
+  if (hag > S.apPlafond) AP.auPlafond = true; else if (hag < S.apPlafond - 20) AP.auPlafond = false;
+  if (AP.auPlafond) {
+    const e = Math.max(0, hag - S.apPlafond + 20);
+    AP.crowCmd = hag > S.apPlafond + 15 ? 1 : 0.6; AP.vPlancher = g.trimV * clamp(1.15 + e / 40, 1.15, 2.2);
     if (AP.phase === 'spirale') { AP.phase = 'recherche'; AP.att = AP.t + 20; AP.wp = null; }
   }
   return false;
@@ -2648,27 +2674,45 @@ function apAtterrir(dt, phi, theta, V, P, cx, cz, hz, d) {
   // le tour, il se pose droit devant face au vent, même hors de la zone (la sécurité avant la précision).
   const g = glider, p = g.pos, hag = apHag(p), Wx = WIND.dx, Wz = WIND.dz, vS = apVdecrochage();
   let bank = 0, vC = g.trimV, crow = 0, lab = '', thFix = null;
-  const Lf = clamp(hz * 6, 60, 220), ex = cx + Wx * Lf, ez = cz + Wz * Lf;   // entrée de finale, sous le vent de la zone
-  const ax = cx + Wx * 20, az = cz + Wz * 20;                               // point visé, avant le centre (le planeur flotte un peu)
+  const Lf = clamp(hz * 6, 60, 180), ex = cx + Wx * Lf, ez = cz + Wz * Lf;   // entrée de finale, sous le vent de la zone (assez loin pour s'aligner)
+  const vise = 28 + 3 * Math.max(0, vS - 5.8);                              // un planeur rapide flotte plus loin quand les volets rentrent
+  const ax = cx + Wx * vise, az = cz + Wz * vise;                           // point visé, avant le centre
   const daim = Math.hypot(ax - p.x, az - p.z), cosVent = ((ax - p.x) * -Wx + (az - p.z) * -Wz) / Math.max(daim, 1);
   const aligne = cosVent > 0.75;   // la zone est devant, face au vent
+  // la rentrée des volets ne vaut que pour le toucher : remise de gaz ou ressource → on peut de nouveau les sortir
+  if ((AP.atterro !== 'finale' && AP.atterro !== 'face au vent') || hag > 5) AP.voletsRentres = false;
+  if (AP.atterro !== 'dernier virage') AP.dvT = AP.t;
   if (AP.atterro === 'retour') {
     if (hz > 32) {
-      if (d > 45) { bank = apVers(cx - p.x, cz - p.z, V, 30); lab = 'retour à la zone d’atterrissage'; }
-      else { bank = -30; lab = 'descente en cercles au-dessus de la zone'; }
-      crow = d < 80 && (hz > 70 || AP.te > 0) ? 0.7 : 0;
-    } else AP.atterro = (hz < daim / 6 + 3) ? (aligne ? 'finale' : hag < 15 ? 'face au vent' : 'vent arrière') : 'vent arrière';
+      // cercles au-dessus de la zone ; s'ils ne font pas descendre (ascendance), on les décale sous le vent
+      if (AP.cercleT === undefined) AP.cercleT = AP.t;
+      const decale = AP.t - AP.cercleT > 45 && AP.teMoy > -0.3, kx = decale ? cx + Wx * 120 : cx, kz = decale ? cz + Wz * 120 : cz;
+      const dk = Math.hypot(kx - p.x, kz - p.z);
+      if (dk > 45) { bank = apVers(kx - p.x, kz - p.z, V, 30); lab = d > 45 && !decale ? 'retour à la zone d’atterrissage' : 'descente en cercles sous le vent de la zone'; }
+      else { bank = -30; lab = decale ? 'descente en cercles sous le vent de la zone' : 'descente en cercles au-dessus de la zone'; }
+      if (d > 120 && !decale) AP.cercleT = AP.t;
+      // aérofreins décidés sur la tendance du vario (10 s), avec hystérésis : pas de va-et-vient
+      if (hz > 70 || AP.teMoy > -0.2) AP.crowCercle = 0.8; else if (AP.teMoy < -0.7) AP.crowCercle = 0.2;
+      crow = dk < 90 ? (AP.crowCercle ?? 0.8) : 0;
+    } else AP.atterro = (hz < daim / 6 + 3) ? (aligne ? 'finale' : hag < 15 && AP.t > (AP.fvInterdit || 0) ? 'face au vent' : 'vent arrière') : 'vent arrière';
   }
   if (AP.atterro === 'vent arrière') {
     bank = apVers(ex - p.x, ez - p.z, V, 30); lab = 'approche · branche vent arrière';
     if (Math.hypot(ex - p.x, ez - p.z) < 35) AP.atterro = 'dernier virage';
-    else if (hag < 12 || hz < daim / 6 + 2) AP.atterro = aligne ? 'finale' : hag < 15 ? 'face au vent' : 'vent arrière';
+    else if (hag < 12 || hz < daim / 6 + 2) AP.atterro = aligne ? 'finale' : hag < 15 && AP.t > (AP.fvInterdit || 0) ? 'face au vent' : 'vent arrière';
   }
   if (AP.atterro === 'dernier virage') {   // demi-tour pour se mettre face au vent
     bank = apVers(ax - p.x, az - p.z, V, 30); lab = 'dernier virage';
     const cap = _af.x * -Wx + _af.z * -Wz;
-    if (cap > 0.9) AP.atterro = 'finale';
+    if (cap > 0.9 || AP.t - AP.dvT > 20) AP.atterro = 'finale';
     if (hag < 8) AP.atterro = 'face au vent';
+  }
+  if (AP.atterro === '360') {   // tour complet sur place, aérofreins sortis, puis on reprend la finale face au vent
+    const c = Math.atan2(_af.z, _af.x), dc = Math.atan2(Math.sin(c - AP.cap360), Math.cos(c - AP.cap360));
+    AP.tour360 += Math.abs(dc); AP.cap360 = c;
+    bank = 35; crow = 0.8; vC = vS * 1.3; lab = '360° au-dessus du plateau';
+    if ((AP.tour360 > 5.6 && (_af.x * -Wx + _af.z * -Wz) > 0.85) || AP.t - AP.t360 > 25) AP.atterro = 'finale';
+    if (hag < 6) AP.atterro = 'face au vent';
   }
   if (AP.atterro === 'finale' || AP.atterro === 'face au vent') {
     let rx = -Wx, rz = -Wz;   // route : face au vent…
@@ -2678,23 +2722,46 @@ function apAtterrir(dt, phi, theta, V, P, cx, cz, hz, d) {
     }
     const hVoulu = AP.atterro === 'finale' ? daim / 7 + 0.5 : 0;
     bank = clamp(apVers(rx, rz, V, 20), -20, 20);
-    crow = clamp(0.3 + (hz - hVoulu) / 4, 0, 1); vC = vS * 1.3;
+    // en finale : pente réglée aux aérofreins ; posé droit devant : aérofreins selon la hauteur réelle (pas celle de la zone)
+    crow = AP.atterro === 'finale' ? clamp(0.3 + (hz - hVoulu) / 4, 0, 1) : clamp(0.4 + hag / 6, 0, 1); vC = vS * 1.22;
     lab = AP.atterro === 'finale' ? 'finale face au vent' : 'posé droit devant, face au vent';
-    if (AP.atterro === 'face au vent' && hag > 20) AP.atterro = 'retour';   // l'ascendance de pente le remonte : on refait l'approche
-    if (AP.atterro === 'finale' && (ax - p.x) * -Wx + (az - p.z) * -Wz < -8 && hz > 10) AP.atterro = 'vent arrière';
-    if (hag < 2.5) {   // arrondi court : ailes à plat, on tire progressivement, aérofreins gardés pour ne pas flotter
-      const k = clamp((2.5 - hag) / 2.2, 0, 1);
-      bank = 0; crow = 0.6; thFix = lerp(0, 5, k) * DEG; vC = vS; lab = 'arrondi';
-      // dernier instant : volets et aérofreins rentrés pour ne pas les abîmer au contact du sol
-      if (hag < 1.0) { crow = 0.6 * clamp((hag - 0.4) / 0.6, 0, 1); lab = 'arrondi · volets rentrés'; }
+    // l'ascendance le remonte ou l'emmène loin : on refait l'approche (et pas de nouveau « face au vent » pendant 40 s)
+    // au-dessus du plateau, si l'ascendance le remonte : on refait l'approche. Au-dessus de la pente (sol plus bas que la zone) :
+    // jamais de demi-tour vers le relief, on se pose dans la vallée face au vent
+    const auDessusPente = surfH(p.x, p.z) < surfH(cx, cz) - 8;
+    if (AP.atterro === 'face au vent' && hag > 30 && !auDessusPente) { AP.atterro = 'retour'; AP.fvInterdit = AP.t + 40; }
+    // bord de pente qui approche, encore au-dessus du plateau : 360° sur place plutôt que de passer le bord
+    if (AP.atterro === 'face au vent' && !auDessusPente && hag > 6 && hag < 25 && surfH(p.x - Wx * 60, p.z - Wz * 60) < surfH(cx, cz) - 10) {
+      AP.atterro = '360'; AP.t360 = AP.t; AP.cap360 = Math.atan2(_af.z, _af.x); AP.tour360 = 0;
     }
+    // zone dépassée : on refait un tour seulement avec de la marge ; bas, on se pose droit devant (jamais de demi-tour bas)
+    if (AP.atterro === 'finale' && (ax - p.x) * -Wx + (az - p.z) * -Wz < -8 && hz > 10) {
+      // bord de pente devant (le relief plonge face au vent) : 360° serré au-dessus du plateau, jamais au-dessus de la pente
+      const plonge = surfH(p.x - Wx * 80, p.z - Wz * 80) < surfH(cx, cz) - 10;
+      AP.atterro = hag > 25 ? 'vent arrière' : plonge ? '360' : 'face au vent';
+      AP.t360 = AP.t; AP.cap360 = Math.atan2(_af.z, _af.x); AP.tour360 = 0;
+    }
+    if (hag < 3.5) {   // arrondi court : ailes à plat, on tire progressivement, aérofreins gardés pour ne pas flotter
+      const k = clamp((3.5 - hag) / 3.2, 0, 1);
+      // au ras du sol (< 0,8 m) on « tient » le planeur : l'assiette monte de 2,5 °/s jusqu'à ce qu'il s'enfonce, vitesse perdue
+      if (hag < 0.8) AP.palierT = (AP.palierT || 0) + dt; else AP.palierT = 0;
+      // ailes presque à plat, mais on garde le nez face au vent (±10°) : un long palier ne doit pas le faire tourner
+      bank = clamp(apVers(-Wx, -Wz, V, 10), -10, 10); crow = 0.6; thFix = Math.min(12, lerp(0, 5, k) + 2.5 * AP.palierT) * DEG; vC = vS; lab = 'arrondi';
+    }
+    // dernière seconde : volets et aérofreins rentrés pour ne pas les abîmer au contact du sol.
+    // On lance la rentrée quand le toucher est à moins du temps de course du servo (+ 0,3 s), ou sous 0,7 m.
+    // Décision verrouillée : une fois commencée, la rentrée va jusqu'au bout, même si l'arrondi ralentit la descente.
+    const tToucher = hag / Math.max(0.3, -AP.vyF);
+    if (hag < 3.5 && (tToucher < (AP.crowF || 0) * AP_SLOW + 0.3 || hag < 0.7)) AP.voletsRentres = true;
+    if (AP.voletsRentres) { crow = 0; lab = hag < 3.5 ? 'arrondi · volets rentrés' : 'finale · volets rentrés'; }
   }
   if (g.onGround) crow = 0;
   AP.crowCmd = crow;
   // volets de courbure aussi : le mode « Thermique » (volets baissés) repasse en « Normal » juste avant le toucher
-  if ((hag < 1.0 || g.onGround) && S.fmIdx === 2) setFlightMode(1);
+  if ((hag < 2.0 || g.onGround) && S.fmIdx === 2) setFlightMode(1);
   apPilote(dt, phi, theta, bank, vC, thFix, (AP.mode === 'ia' ? 'IA · ' : '') + 'atterrissage · ' + lab);
 }
+const AP_SLOW = 0.7;   // s pour toute la course des volets / aérofreins
 // vitesse de décrochage estimée (planeur réel du jeu : vitesse de trim ≈ 1,35 × décrochage)
 function apVdecrochage() { return glider.trimV / 1.35; }
 // boucle interne : inclinaison → ailerons (+ dérive coordonnée), vitesse → assiette → profondeur
@@ -2711,7 +2778,12 @@ function apPilote(dt, phi, theta, bankDeg, vC, thetaFix, label) {
   AP.intE = clamp(AP.intE + er * dt * 0.6, -0.4, 0.4);
   const ele = clamp(2.5 * er + AP.intE - 0.5 * w.z + 0.35 * (1 / Math.max(0.5, Math.cos(phi)) - 1), -1, 1);
   const rud = clamp(0.35 * ail - 0.6 * w.y * 0, -1, 1);
-  IN.ail = ail; IN.ele = ele; IN.rud = rud; IN.crow = AP.crowCmd || 0;
+  // volets / aérofreins : temporisation « slow » comme sur une radio (0,7 s pour toute la course) et zone morte de 15 % :
+  // ils ne battent plus au rythme du vario
+  const cw = AP.crowCmd || 0;
+  if (cw === 0 || Math.abs(cw - (AP.crowCible || 0)) > 0.15) AP.crowCible = cw;
+  AP.crowF = approach(AP.crowF || 0, AP.crowCible, dt / AP_SLOW);
+  IN.ail = ail; IN.ele = ele; IN.rud = rud; IN.crow = AP.crowF;
   AP.phase = AP.phase || ''; AP.label = label;
 }
 function bestKey() { return (S.map !== 'colline' ? S.map + '|' : '') + S.mode + ':' + glider.def.id + (S.mode === 'f3f' ? ':' + S.ballast : ''); }
@@ -3587,7 +3659,7 @@ setTimeout(() => {
   console.log('PenteSim prêt en', Math.round(performance.now() - tStart), 'ms');
   refreshPadUI();
   requestAnimationFrame(frame);
-  window.SIM = { get glider() { return glider; }, WIND, AP, IA, zonesExemple, zonesCourantes, zDans, iaCharger, iaReset, apUpdate, apToggle, airAdvance, PILOT, MAP, DT, S, GAME, WB, windBase, turbAt, AIR, ROUGH, rough, WOBS, TIN, WCAL, ridgeAt, launch, toHand, height, baseHeight, TH, IN, F3F, setGlider, camera, renderer, scene, world, updateBirds, thermalsUpdate, thermalsInit, thermalLift, MAP, SP, openSpotUI, setSpotPoint, generateSpot, waterLevel };
+  window.SIM = { get glider() { return glider; }, TARGET_X: TARGET.x, TARGET_Z: TARGET.z, WIND, AP, IA, apAtterrirMaintenant, zonesExemple, zonesCourantes, zDans, iaCharger, iaReset, apUpdate, apToggle, airAdvance, PILOT, MAP, DT, S, GAME, WB, windBase, turbAt, AIR, ROUGH, rough, WOBS, TIN, WCAL, ridgeAt, launch, toHand, height, baseHeight, TH, IN, F3F, setGlider, camera, renderer, scene, world, updateBirds, thermalsUpdate, thermalsInit, thermalLift, MAP, SP, openSpotUI, setSpotPoint, generateSpot, waterLevel };
 }, 30);
 </script>
 </body>
