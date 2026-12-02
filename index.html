@@ -2704,7 +2704,13 @@ function apAtterrir(dt, phi, theta, V, P, cx, cz, hz, d) {
   // le tour, il se pose droit devant face au vent, même hors de la zone (la sécurité avant la précision).
   const g = glider, p = g.pos, hag = apHag(p), Wx = WIND.dx, Wz = WIND.dz, vS = apVdecrochage();
   let bank = 0, vC = g.trimV, crow = 0, lab = '', thFix = null;
-  const Lf = clamp(hz * 6, 60, 180), ex = cx + Wx * Lf, ez = cz + Wz * Lf;   // entrée de finale, sous le vent de la zone (assez loin pour s'aligner)
+  // vent : la finale se fait plus vite (+ la moitié du vent, comme les pilotes) et la pente sol est plus raide face au vent
+  const W = S.wind, vFin = Math.min(vS * 1.22 + 0.5 * W, g.trimV * 1.7);
+  const fSol = 7 * clamp((vFin - W) / vFin, 0.2, 1);          // finesse par rapport au sol en finale (aérofreins à moitié)
+  const ventFort = W > 0.45 * g.trimV;                        // vent fort : descente au butterfly au vent de la zone
+  const hw = d > 1 ? -((cx - p.x) * Wx + (cz - p.z) * Wz) / d * W : 0;   // vent de face sur le chemin de la zone
+  const vRetour = g.trimV + 0.7 * Math.max(0, hw);            // pour remonter le vent jusqu'à la zone
+  const Lf = clamp(hz * fSol * 0.9, 60, 180), ex = cx + Wx * Lf, ez = cz + Wz * Lf;   // entrée de finale, sous le vent de la zone (≥ 60 m pour s'aligner)
   const vise = 28 + 3 * Math.max(0, vS - 5.8);                              // un planeur rapide flotte plus loin quand les volets rentrent
   const ax = cx + Wx * vise, az = cz + Wz * vise;                           // point visé, avant le centre
   const daim = Math.hypot(ax - p.x, az - p.z), cosVent = ((ax - p.x) * -Wx + (az - p.z) * -Wz) / Math.max(daim, 1);
@@ -2716,23 +2722,26 @@ function apAtterrir(dt, phi, theta, V, P, cx, cz, hz, d) {
     if (hz > 32) {
       // cercles au-dessus de la zone ; s'ils ne font pas descendre (ascendance), on les décale sous le vent
       if (AP.cercleT === undefined) AP.cercleT = AP.t;
-      const decale = AP.t - AP.cercleT > 45 && AP.teMoy > -0.3, kx = decale ? cx + Wx * 120 : cx, kz = decale ? cz + Wz * 120 : cz;
+      // par vent fort, les cercles sont centrés au vent de la zone : la dérive les ramène au-dessus
+      const dv = ventFort ? -W * 10 : 0;
+      const decale = AP.t - AP.cercleT > 45 && AP.teMoy > -0.3, kx = decale ? cx + Wx * 120 : cx + Wx * dv, kz = decale ? cz + Wz * 120 : cz + Wz * dv;
       const dk = Math.hypot(kx - p.x, kz - p.z);
-      if (dk > 45) { bank = apVers(kx - p.x, kz - p.z, V, 30); lab = d > 45 && !decale ? 'retour à la zone d’atterrissage' : 'descente en cercles sous le vent de la zone'; }
+      if (dk > 45) { bank = apVers(kx - p.x, kz - p.z, V, 30); vC = vRetour; lab = d > 45 && !decale ? 'retour à la zone d’atterrissage' : 'descente en cercles sous le vent de la zone'; }
       else { bank = -30; lab = decale ? 'descente en cercles sous le vent de la zone' : 'descente en cercles au-dessus de la zone'; }
       if (d > 120 && !decale) AP.cercleT = AP.t;
       // aérofreins décidés sur la tendance du vario (10 s), avec hystérésis : pas de va-et-vient
       if (hz > 70 || AP.teMoy > -0.2) AP.crowCercle = 0.8; else if (AP.teMoy < -0.7) AP.crowCercle = 0.2;
-      crow = dk < 90 ? (AP.crowCercle ?? 0.8) : 0;
-    } else AP.atterro = (hz < daim / 6 + 3) ? (aligne ? 'finale' : hag < 15 && AP.t > (AP.fvInterdit || 0) ? 'face au vent' : 'vent arrière') : 'vent arrière';
+      crow = dk < 90 ? (ventFort ? 1 : (AP.crowCercle ?? 0.8)) : 0;   // vent fort : butterfly à fond pour descendre vite
+      if (ventFort && dk < 90) lab = 'descente au butterfly au vent de la zone';
+    } else AP.atterro = (hz < daim / fSol + 3) ? (aligne ? 'finale' : hag < 15 && AP.t > (AP.fvInterdit || 0) ? 'face au vent' : 'vent arrière') : 'vent arrière';
   }
   if (AP.atterro === 'vent arrière') {
-    bank = apVers(ex - p.x, ez - p.z, V, 30); lab = 'approche · branche vent arrière';
+    bank = apVers(ex - p.x, ez - p.z, V, 30); vC = g.trimV + 0.3 * W; lab = 'approche · branche vent arrière';
     if (Math.hypot(ex - p.x, ez - p.z) < 35) AP.atterro = 'dernier virage';
-    else if (hag < 12 || hz < daim / 6 + 2) AP.atterro = aligne ? 'finale' : hag < 15 && AP.t > (AP.fvInterdit || 0) ? 'face au vent' : 'vent arrière';
+    else if (hag < 12 || hz < daim / fSol + 2) AP.atterro = aligne ? 'finale' : hag < 15 && AP.t > (AP.fvInterdit || 0) ? 'face au vent' : 'vent arrière';
   }
   if (AP.atterro === 'dernier virage') {   // demi-tour pour se mettre face au vent
-    bank = apVers(ax - p.x, az - p.z, V, 30); lab = 'dernier virage';
+    bank = apVers(ax - p.x, az - p.z, V, 30); vC = vFin; lab = 'dernier virage';
     const cap = _af.x * -Wx + _af.z * -Wz;
     if (cap > 0.9 || AP.t - AP.dvT > 20) AP.atterro = 'finale';
     if (hag < 8) AP.atterro = 'face au vent';
@@ -2746,14 +2755,16 @@ function apAtterrir(dt, phi, theta, V, P, cx, cz, hz, d) {
   }
   if (AP.atterro === 'finale' || AP.atterro === 'face au vent') {
     let rx = -Wx, rz = -Wz;   // route : face au vent…
-    if (AP.atterro === 'finale') {   // … vers le point visé, sans jamais s'écarter de plus de 30° du lit du vent
-      const a = Math.atan2(az - p.z, ax - p.x), b = Math.atan2(-Wz, -Wx), da = clamp(Math.atan2(Math.sin(a - b), Math.cos(a - b)), -0.52, 0.52);
+    // écart latéral à l'axe de la piste (ligne face au vent passant par le point visé), + = à droite de l'axe
+    const ecartLat = (p.x - ax) * -Wz + (p.z - az) * Wx;
+    if (AP.atterro === 'finale') {   // … en rejoignant l'axe (comme un alignement de piste), au plus 35° de correction
+      const b = Math.atan2(-Wz, -Wx), da = clamp(ecartLat / 40, -0.6, 0.6);
       rx = Math.cos(b + da); rz = Math.sin(b + da);
     }
-    const hVoulu = AP.atterro === 'finale' ? daim / 7 + 0.5 : 0;
+    const hVoulu = AP.atterro === 'finale' ? daim / fSol + 0.5 : 0;   // plan de descente par rapport au sol (plus raide face au vent)
     bank = clamp(apVers(rx, rz, V, 20), -20, 20);
     // en finale : pente réglée aux aérofreins ; posé droit devant : aérofreins selon la hauteur réelle (pas celle de la zone)
-    crow = AP.atterro === 'finale' ? clamp(0.3 + (hz - hVoulu) / 4, 0, 1) : clamp(0.4 + hag / 6, 0, 1); vC = vS * 1.22;
+    crow = AP.atterro === 'finale' ? clamp(0.3 + (hz - hVoulu) / 4, 0, 1) : clamp(0.4 + hag / 6, 0, 1); vC = vFin;
     lab = AP.atterro === 'finale' ? 'finale face au vent' : 'posé droit devant, face au vent';
     // l'ascendance le remonte ou l'emmène loin : on refait l'approche (et pas de nouveau « face au vent » pendant 40 s)
     // au-dessus du plateau, si l'ascendance le remonte : on refait l'approche. Au-dessus de la pente (sol plus bas que la zone) :
@@ -2781,18 +2792,22 @@ function apAtterrir(dt, phi, theta, V, P, cx, cz, hz, d) {
       // descente voulue proportionnelle à la hauteur (arrondi « exponentiel ») : elle part de celle de l'entrée
       const vzVoulu = -Math.max(0.3, hag / AP.tauArr);
       let d = 8 * DEG * (vzVoulu - AP.dhag);
-      if (d > 0 && V < vS * 1.05) d = -1 * DEG;   // trop lent : on rend un peu la main
+      // marge de vitesse : près du sol le vent faiblit (gradient) et la vitesse air chute d'autant
+      const vMarge = vS * (1.05 + 0.025 * W);
+      if (d > 0 && V < vMarge) d = -1 * DEG;   // trop lent : on rend un peu la main
       if (AP.dhag > 0.05) d = -6 * DEG - 20 * DEG * AP.dhag;   // ça remonte (ressource quand les volets rentrent) : on rend franchement la main
       AP.thArr = clamp(AP.thArr + clamp(d, -6 * DEG, 8 * DEG) * dt, -8 * DEG, 6 * DEG);
       // ailes presque à plat, nez face au vent (±10°)
       // volets en train de rentrer : la compensation de profondeur du crow disparaît et le planeur cabre ; on l'anticipe
-      bank = clamp(apVers(-Wx, -Wz, V, 10), -10, 10); crow = 0.6; thFix = AP.thArr - (AP.voletsRentres ? 3 * DEG * (AP.crowF || 0) : 0); vC = vS; lab = 'arrondi';
+      // nez face au vent, avec une petite correction vers l'axe (±10° d'inclinaison au plus)
+      const bA = Math.atan2(-Wz, -Wx) + clamp(ecartLat / 60, -0.3, 0.3);
+      bank = clamp(apVers(Math.cos(bA), Math.sin(bA), V, 10), -10, 10); crow = 0.6; thFix = AP.thArr - (AP.voletsRentres ? 3 * DEG * (AP.crowF || 0) : 0); vC = vMarge; lab = 'arrondi';
     } else AP.thArr = undefined;
     // dernière seconde : volets et aérofreins rentrés pour ne pas les abîmer au contact du sol.
     // On lance la rentrée quand le toucher est à moins du temps de course du servo (+ 0,3 s), ou sous 0,7 m.
     // Décision verrouillée : une fois commencée, la rentrée va jusqu'au bout, même si l'arrondi ralentit la descente.
     const tToucher = hag / Math.max(0.3, -AP.vyF);
-    if (hag < 3 && (tToucher < (AP.crowF || 0) * AP_SLOW + 0.3 || hag < 0.6)) AP.voletsRentres = true;
+    if (hag < 3 && (tToucher < (AP.crowF || 0) * AP_SLOW + 0.3 || hag < (ventFort ? 1.5 : 0.6))) AP.voletsRentres = true;
     if (AP.voletsRentres) { crow = 0; lab = hag < 2.5 ? 'arrondi · volets rentrés' : 'finale · volets rentrés'; }
   }
   if (g.onGround) crow = 0;
