@@ -2240,6 +2240,8 @@ function apUpdate(dt) {
   if (GAME.state !== 'flying') { AP.handT = 0; if (GAME.state === 'landed' && GAME.endT > 3) toHand(); return; }
   AP.t += dt; AP.crowCmd = 0; AP.vPlancher = 0;
   AP.vyF = (AP.vyF || 0) + (g.vel.y - (AP.vyF || 0)) * Math.min(1, dt / 1.0);   // vitesse verticale lissée (1 s)
+  { const h = g.pos.y - surfH(g.pos.x, g.pos.z), v = AP.hagP === undefined ? 0 : (h - AP.hagP) / Math.max(dt, 1e-3);   // vitesse de rapprochement du sol
+    AP.dhag = (AP.dhag || 0) + (clamp(v, -10, 10) - (AP.dhag || 0)) * Math.min(1, dt / 0.25); AP.hagP = h; }
   const q = g.q, p = g.pos;
   _af.copy(X_AXIS).applyQuaternion(q); _au.set(0, 1, 0).applyQuaternion(q); _ar.set(0, 0, 1).applyQuaternion(q);
   const phi = Math.atan2(-_ar.y, _au.y), theta = Math.asin(clamp(_af.y, -1, 1));
@@ -2769,19 +2771,29 @@ function apAtterrir(dt, phi, theta, V, P, cx, cz, hz, d) {
       AP.atterro = hag > 25 ? 'vent arrière' : plonge ? '360' : 'face au vent';
       AP.t360 = AP.t; AP.cap360 = Math.atan2(_af.z, _af.x); AP.tour360 = 0;
     }
-    if (hag < 3.5) {   // arrondi court : ailes à plat, on tire progressivement, aérofreins gardés pour ne pas flotter
-      const k = clamp((3.5 - hag) / 3.2, 0, 1);
-      // au ras du sol (< 0,8 m) on « tient » le planeur : l'assiette monte de 2,5 °/s jusqu'à ce qu'il s'enfonce, vitesse perdue
-      if (hag < 0.8) AP.palierT = (AP.palierT || 0) + dt; else AP.palierT = 0;
-      // ailes presque à plat, mais on garde le nez face au vent (±10°) : un long palier ne doit pas le faire tourner
-      bank = clamp(apVers(-Wx, -Wz, V, 10), -10, 10); crow = 0.6; thFix = Math.min(12, lerp(0, 5, k) + 2.5 * AP.palierT) * DEG; vC = vS; lab = 'arrondi';
-    }
+    // l'arrondi commence plus haut quand on descend vite (≈ 1,5 s avant le sol), au moins à 2,5 m
+    const hArr = Math.max(2.5, Math.min(6, -AP.dhag * 2));
+    if (hag < hArr || AP.thArr !== undefined && hag < 6) {
+      // arrondi : on vise une vitesse de descente qui diminue avec la hauteur (1,75 m/s à 2,5 m → 0,3 m/s au toucher).
+      // L'assiette part de celle de la finale et ne bouge que pour suivre cette consigne : pas plus de 6°, on ne tire
+      // plus près du décrochage ni quand le planeur remonte (pas de ressource), donc un arrondi court, sans palier.
+      if (AP.thArr === undefined) { AP.thArr = clamp(theta, -10 * DEG, 2 * DEG); AP.tauArr = clamp(hag / Math.max(0.5, -AP.dhag), 1.2, 2.5); }
+      // descente voulue proportionnelle à la hauteur (arrondi « exponentiel ») : elle part de celle de l'entrée
+      const vzVoulu = -Math.max(0.3, hag / AP.tauArr);
+      let d = 8 * DEG * (vzVoulu - AP.dhag);
+      if (d > 0 && V < vS * 1.05) d = -1 * DEG;   // trop lent : on rend un peu la main
+      if (AP.dhag > 0.05) d = -6 * DEG - 20 * DEG * AP.dhag;   // ça remonte (ressource quand les volets rentrent) : on rend franchement la main
+      AP.thArr = clamp(AP.thArr + clamp(d, -6 * DEG, 8 * DEG) * dt, -8 * DEG, 6 * DEG);
+      // ailes presque à plat, nez face au vent (±10°)
+      // volets en train de rentrer : la compensation de profondeur du crow disparaît et le planeur cabre ; on l'anticipe
+      bank = clamp(apVers(-Wx, -Wz, V, 10), -10, 10); crow = 0.6; thFix = AP.thArr - (AP.voletsRentres ? 3 * DEG * (AP.crowF || 0) : 0); vC = vS; lab = 'arrondi';
+    } else AP.thArr = undefined;
     // dernière seconde : volets et aérofreins rentrés pour ne pas les abîmer au contact du sol.
     // On lance la rentrée quand le toucher est à moins du temps de course du servo (+ 0,3 s), ou sous 0,7 m.
     // Décision verrouillée : une fois commencée, la rentrée va jusqu'au bout, même si l'arrondi ralentit la descente.
     const tToucher = hag / Math.max(0.3, -AP.vyF);
-    if (hag < 3.5 && (tToucher < (AP.crowF || 0) * AP_SLOW + 0.3 || hag < 0.7)) AP.voletsRentres = true;
-    if (AP.voletsRentres) { crow = 0; lab = hag < 3.5 ? 'arrondi · volets rentrés' : 'finale · volets rentrés'; }
+    if (hag < 3 && (tToucher < (AP.crowF || 0) * AP_SLOW + 0.3 || hag < 0.6)) AP.voletsRentres = true;
+    if (AP.voletsRentres) { crow = 0; lab = hag < 2.5 ? 'arrondi · volets rentrés' : 'finale · volets rentrés'; }
   }
   if (g.onGround) crow = 0;
   AP.crowCmd = crow;
