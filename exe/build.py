@@ -60,6 +60,7 @@ def make_web():
     with open(os.path.join(WEB, 'PenteSim.html'), 'w', encoding='utf-8', newline='\n') as f:
         f.write(out)
     shutil.copytree(os.path.join(HERE, 'vendor'), os.path.join(WEB, 'vendor'))
+    shutil.copytree(os.path.join(HERE, '..', 'ia'), os.path.join(WEB, 'ia'))   # réseau de l'IA (touche I)
 
 
 # ---------- icône : silhouette de planeur blanche sur carré orange arrondi ----------

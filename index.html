@@ -2163,13 +2163,19 @@ function toggleMotor() {
 //  En pente, il cherche sur la carte du relief la ligne où l'air remonte le mieux et y fait
 //  des allers-retours, demi-tours toujours face au vent.
 // =====================================================================
-const AP = { on: false, phase: '', t: 0, te: 0, e0: null, ved: 0, sens: 1, ligne: 60, ligneT: -1, spT: 0, spH: [], att: 0,
-  wp: null, wpT: 0, demiTour: 0, intE: 0, vPrev: 0, teP: 0, motorT: 0, handT: 0, bankCmd: 0, vCmd: 0, rnd: rng(7) };
+const AP = { on: false, mode: 'ia', phase: '', t: 0, te: 0, e0: null, ved: 0, sens: 1, ligne: 60, ligneT: -1, spT: 0, spH: [], att: 0,
+  wp: null, wpT: 0, demiTour: 0, k: { ail: 1.2, p: 0.4, cap: 25, lacet: 0, vInc: 20, filt: 0.2 },   // gains réglés en simulation (moins de va-et-vient en roulis)
+  ailF: 0, intE: 0, vPrev: 0, teP: 0, motorT: 0, handT: 0, bankCmd: 0, vCmd: 0, rnd: rng(7) };
 const _af = new V3(), _au = new V3(), _ar = new V3();
-function apToggle(force) {
-  AP.on = force !== undefined ? force : !AP.on;
-  AP.phase = ''; AP.e0 = null; AP.intE = 0; AP.handT = 0;
-  showMsg(AP.on ? 'Pilote automatique' : 'Pilote automatique coupé', AP.on ? 'I pour reprendre la main · il lance tout seul' : '', 2.5);
+// touche I : IA entraînée → pilote classique → main au pilote
+function apToggle() {
+  if (!AP.on) { AP.on = true; AP.mode = 'ia'; iaCharger(); }
+  else if (AP.mode === 'ia') AP.mode = 'classique';
+  else AP.on = false;
+  AP.phase = ''; AP.e0 = null; AP.intE = 0; AP.handT = 0; AP.demiTour = 0; iaReset();
+  const t = !AP.on ? ['Pilote automatique coupé', 'vous avez la main'] : AP.mode === 'ia'
+    ? ['IA entraînée (réseau de neurones)', 'I : pilote classique · elle lance toute seule'] : ['Pilote classique (algorithme)', 'I : reprendre la main'];
+  showMsg(t[0], t[1], 2.5);
 }
 function apHag(p) { return p.y - surfH(p.x, p.z); }
 // angle signé (rad) pour tourner du cap actuel vers la direction (dx, dz) : + = à droite
@@ -2183,7 +2189,7 @@ function apCrabe(dx, dz, V) {
   return [dx * c - dz * s, dz * c + dx * s];
 }
 // inclinaison pour rejoindre un cap : proportionnelle à l'erreur, freinée par le taux de virage (sinon ça oscille)
-function apCap(err, bankMax) { const lacet = glider.w.y * 57.3; return clamp(40 * err + 0.6 * lacet, -bankMax, bankMax); }
+function apCap(err, bankMax) { const lacet = glider.w.y * 57.3; return clamp(AP.k.cap * err + AP.k.lacet * lacet, -bankMax, bankMax); }
 function apVers(dx, dz, V, bankMax = 30) { const [cx, cz] = apCrabe(dx, dz, V); return apCap(apErr(cx, cz), bankMax); }
 // ligne d'ascendance de pente d'après la carte du relief (pas d'après le vent réel)
 function apLignePente(hag) {
@@ -2198,7 +2204,7 @@ function apLignePente(hag) {
 function apUpdate(dt) {
   const g = glider;
   if (GAME.state === 'hand') {   // au sol : il relance tout seul
-    AP.handT += dt; AP.e0 = null; AP.phase = ''; AP.att = AP.t + 4; AP.intE = 0; AP.demiTour = 0;
+    AP.handT += dt; AP.e0 = null; AP.phase = ''; AP.att = AP.t + 4; AP.intE = 0; AP.demiTour = 0; iaReset();
     if (AP.handT > 1.5) { AP.handT = 0; launch(); }
     return;
   }
@@ -2228,6 +2234,7 @@ function apUpdate(dt) {
     return apPilote(dt, phi, theta, bank, Vt * 1.3, 30 * DEG, label);
   }
   AP.motorT = 0;
+  if (AP.mode === 'ia') return iaPilote(dt, phi, theta, V);
   if (pente) {
     // --- vol de pente : allers-retours sur la ligne d'ascendance, demi-tours face au vent ---
     if (AP.t - AP.ligneT > 2) { AP.ligne += (apLignePente(Math.min(hag, 50)) - AP.ligne) * 0.3; AP.ligneT = AP.t; }
@@ -2274,13 +2281,93 @@ function apUpdate(dt) {
   if (hag < 6 && !pente) { bank = apVers(-WIND.dx, -WIND.dz, V, 15); label = 'atterrissage'; }
   return apPilote(dt, phi, theta, bank, vC, null, label);
 }
+// ---------------------------------------------------------------------
+//  IA entraînée (réseau de neurones du projet MA-Metier-Autopilote, fichier ia/politique.json)
+//  Elle a appris par renforcement dans un simulateur simplifié. Elle reçoit exactement les mêmes
+//  51 mesures qu'à l'entraînement (repère de l'avion) et donne une inclinaison et une vitesse ;
+//  la boucle interne (apPilote) les transforme en ailerons / profondeur, comme un autopilote ArduPilot.
+// ---------------------------------------------------------------------
+const IA = { net: null, err: null, chargement: null, t: 0, mem: [], acc: [], next: 0, best: null, tDec: 1e9, bank: 0, cible: 0, lissage: 0.8, v: 10, datum: 0 };
+function iaB64(s) { const b = atob(s), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return new Float32Array(u.buffer); }
+function iaCharger() {
+  if (!IA.chargement) IA.chargement = fetch('ia/politique.json').then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(j => {
+    j.couches = j.couches.map(c => ({ n_in: c.n_in, n_out: c.n_out, W: iaB64(c.W), b: iaB64(c.b) }));
+    IA.net = j;
+    const a = iaReseau(j.test.obs), e = Math.max(...a.map((v, i) => Math.abs(v - j.test.action[i])));
+    console.log('IA chargée :', j.source, '· écart avec PyTorch', e.toExponential(1));
+  }).catch(e => { IA.err = String(e); showMsg('IA introuvable', 'ia/politique.json : ' + IA.err, 4); });
+  return IA.chargement;
+}
+function iaReseau(x) {
+  let z = Float32Array.from(x);
+  const C = IA.net.couches;
+  for (let k = 0; k < C.length; k++) {
+    const { n_in, n_out, W, b } = C[k], o = new Float32Array(n_out);
+    for (let j = 0; j < n_out; j++) o[j] = b[j];
+    for (let i = 0; i < n_in; i++) { const zi = z[i]; if (zi === 0) continue; const r = i * n_out; for (let j = 0; j < n_out; j++) o[j] += zi * W[r + j]; }
+    if (k < C.length - 1) for (let j = 0; j < n_out; j++) o[j] = Math.tanh(o[j]);
+    z = o;
+  }
+  return Array.from(z);
+}
+// constantes de polaire connues de l'IA (pour les autres planeurs du jeu : estimées depuis leur vitesse de trim)
+function iaPolaire() {
+  const P = IA.net && IA.net.planeurs[glider.def.id];
+  if (P) return P;
+  const vt = glider.trimV;
+  return { v_finesse_max: vt * 0.85, chute_min: 0.35, v_decrochage: vt * 0.62, v_max: 25, inclinaison_max: 45 };
+}
+function iaReset() {
+  IA.t = 0; IA.mem = []; IA.acc = []; IA.next = 0; IA.best = null; IA.tDec = 1e9;
+  let m = surfH(PILOT.x, PILOT.z);   // niveau de référence de l'altitude : le fond de la vallée autour du pilote
+  for (let a = 0; a < 16; a++) for (const d of [150, 300, 450]) m = Math.min(m, surfH(PILOT.x + Math.cos(a * 0.39) * d, PILOT.z + Math.sin(a * 0.39) * d));
+  IA.datum = m;
+}
+// repère du simulateur d'entraînement : x = Est (= x du jeu), y = Nord (= -z du jeu), virage à gauche positif
+function iaPilote(dt, phi, theta, V) {
+  if (!IA.net) { iaCharger(); return apPilote(dt, phi, theta, 0, glider.trimV, null, IA.err ? 'IA introuvable' : 'chargement de l’IA…'); }
+  const g = glider, p = g.pos, P = iaPolaire(), E = IA.net.env;
+  const sx = p.x - PILOT.x, sy = -(p.z - PILOT.z);
+  const cx = _af.x, cy = -_af.z;   // cap (horizontal) dans le repère d'entraînement
+  const avion = (dx, dy) => [dx * cx + dy * cy, -dx * cy + dy * cx];   // (devant, gauche)
+  IA.t += dt;
+  IA.acc.push(AP.te);
+  if (IA.t >= IA.next) {   // mémoire du vario : un point par seconde
+    const v = IA.acc.reduce((a, b) => a + b, 0) / IA.acc.length; IA.acc = [];
+    IA.mem.push([sx, sy, v]); if (IA.mem.length > E.memoire_vario) IA.mem.shift();
+    IA.next = IA.t + E.pas_memoire;
+    if (!IA.best || v > IA.best[0] || IA.t - IA.best[3] > 60) IA.best = [v, sx, sy, IA.t];
+  }
+  IA.tDec += dt;
+  if (IA.tDec >= E.dt_decision) {   // l'IA décide deux fois par seconde
+    IA.tDec = 0;
+    const sol = surfH(p.x, p.z), h = p.y - IA.datum;
+    const s50 = surfH(p.x + _af.x * 50, p.z + _af.z * 50), s150 = surfH(p.x + _af.x * 150, p.z + _af.z * 150);
+    const [md, mg] = avion(-sx, -sy), [vd, vg] = avion(WIND.dx * S.wind, -WIND.dz * S.wind);
+    const obs = [V / P.v_finesse_max - 1, -phi / (P.inclinaison_max * DEG), (p.y - sol) / 100, h / E.altitude_max, AP.te / 2, P.chute_min,
+      md / E.rayon_vol, mg / E.rayon_vol, vd / 5, vg / 5, (p.y - s50) / 100, (p.y - s150) / 100];
+    for (let i = 0; i < E.memoire_vario; i++) {
+      const m = IA.mem[IA.mem.length - 1 - i];
+      if (m) { const [d, gg] = avion(m[0] - sx, m[1] - sy); obs.push(d / 100, gg / 100, m[2] / 2); } else obs.push(0, 0, 0);
+    }
+    if (IA.best) { const [d, gg] = avion(IA.best[1] - sx, IA.best[2] - sy); obs.push(d / 100, gg / 100, IA.best[0] / 2); } else obs.push(0, 0, 0);
+    const a = iaReseau(obs.map(v => clamp(v, -10, 10))).map(v => clamp(v, -1, 1));
+    const phiCmd = a[0] * P.inclinaison_max * DEG;   // + = gauche
+    const vMin = 1.15 * P.v_decrochage / Math.sqrt(Math.cos(phiCmd));
+    IA.cible = -a[0] * P.inclinaison_max; IA.v = vMin + (a[1] + 1) / 2 * (P.v_max - vMin);
+  }
+  IA.bank += (IA.cible - IA.bank) * Math.min(1, dt / Math.max(IA.lissage, 1e-3));   // consignes lissées : moins de va-et-vient
+  return apPilote(dt, phi, theta, IA.bank, IA.v, null, `IA réseau · ${IA.bank >= 0 ? 'droite' : 'gauche'} ${Math.abs(IA.bank).toFixed(0)}° · ${(IA.v * 3.6).toFixed(0)} km/h`);
+}
 // boucle interne : inclinaison → ailerons (+ dérive coordonnée), vitesse → assiette → profondeur
 function apPilote(dt, phi, theta, bankDeg, vC, thetaFix, label) {
   const g = glider, w = g.w;
-  AP.bankCmd = approach(AP.bankCmd, bankDeg, 40 * dt); AP.vCmd = vC;
+  AP.bankCmd = approach(AP.bankCmd, bankDeg, AP.k.vInc * dt); AP.vCmd = vC;
   const vMin = g.trimV * 0.78 / Math.sqrt(Math.max(0.3, Math.cos(AP.bankCmd * DEG)));
   const vc = Math.max(vC, vMin);
-  const ail = clamp(2.2 * (AP.bankCmd * DEG - phi) - 0.35 * w.x, -1, 1);
+  const ailBrut = clamp(AP.k.ail * (AP.bankCmd * DEG - phi) - AP.k.p * w.x, -1, 1);
+  AP.ailF += (ailBrut - AP.ailF) * Math.min(1, dt / Math.max(AP.k.filt, 1e-3));   // lissage : pas de tremblement des ailerons
+  const ail = AP.ailF;
   const thC = thetaFix !== null ? thetaFix : clamp(-2.5 * DEG + 1.6 * DEG * (g.airspeed - vc), -25 * DEG, 15 * DEG);
   const er = thC - theta;
   AP.intE = clamp(AP.intE + er * dt * 0.6, -0.4, 0.4);
@@ -2401,7 +2488,7 @@ function updateHUD(dt) {
   $('hDist').textContent = g.pos.distanceTo(PILOT_EYE).toFixed(0);
   $('hTime').textContent = fmtTime(GAME.flightT);
   $('hWind').textContent = WOBS.spd.toFixed(1);
-  $('hCam').textContent = CAM_NAMES[S.cam] + ' · ' + FM_NAMES[S.fmIdx] + (GAME.paused ? ' · pause' : '') + (glider.motorOn ? ' · MOTEUR' : '') + (glider.tow ? ' · SANDOW' : '') + (AP.on ? ' · AUTO : ' + (AP.label || '…') : '');
+  $('hCam').textContent = CAM_NAMES[S.cam] + ' · ' + FM_NAMES[S.fmIdx] + (GAME.paused ? ' · pause' : '') + (glider.motorOn ? ' · MOTEUR' : '') + (glider.tow ? ' · SANDOW' : '') + (AP.on ? ' · ' + (AP.label || '…') : '');
   $('padTag').textContent = IN.pad ? '🎮 ' + IN.pad.id.replace(/\(.*?\)/g, '').trim().slice(0, 40) : 'Clavier (aucune radio détectée)';
   const task = $('task');
   if (S.mode === 'libre') task.classList.add('hidden');
@@ -3160,7 +3247,7 @@ setTimeout(() => {
   console.log('PenteSim prêt en', Math.round(performance.now() - tStart), 'ms');
   refreshPadUI();
   requestAnimationFrame(frame);
-  window.SIM = { get glider() { return glider; }, AP, apUpdate, apToggle, airAdvance, PILOT, MAP, DT, S, GAME, WB, windBase, turbAt, AIR, ROUGH, rough, WOBS, TIN, WCAL, ridgeAt, launch, toHand, height, baseHeight, TH, IN, F3F, setGlider, camera, renderer, scene, world, updateBirds, thermalsUpdate, thermalsInit, thermalLift, MAP, SP, openSpotUI, setSpotPoint, generateSpot, waterLevel };
+  window.SIM = { get glider() { return glider; }, AP, IA, iaCharger, iaReset, apUpdate, apToggle, airAdvance, PILOT, MAP, DT, S, GAME, WB, windBase, turbAt, AIR, ROUGH, rough, WOBS, TIN, WCAL, ridgeAt, launch, toHand, height, baseHeight, TH, IN, F3F, setGlider, camera, renderer, scene, world, updateBirds, thermalsUpdate, thermalsInit, thermalLift, MAP, SP, openSpotUI, setSpotPoint, generateSpot, waterLevel };
 }, 30);
 </script>
 </body>
