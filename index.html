@@ -910,9 +910,9 @@ const GLIDERS = [
     rates: { ail: 22, ele: 12, rud: 28, crowAil: 14, crowFlap: 55, crowEle: 0, flapAil: 11 }
   },
   {
-    id: 'flamingo', name: 'Flamingo 2006 (Tangent / Graupner) 2,85 m', cat: 'Pente / thermique · 4 volets', tailName: 'empennage en T, profondeur monobloc',
-    desc: "Planeur 4 volets de Tangent Modelltechnik (Graupner) : 2,85 m, 55 dm², 2,65 kg, fuselage blanc de 1,33 m, profil HQ/W 2,5/10, saumons elliptiques, empennage en T à profondeur monobloc (centrage 92 mm, calage +1°). Polyvalent : thermique, pente, voltige douce ; se pose en butterfly.",
-    mass: 2.65, margin: 0.09, crashV: 4, crashSpeed: 19, diff: 0.4, trimSpeed: 11, launch: 'main', fmV: 2,
+    id: 'flamingo', name: 'Flamingo 2006 (Tangent / Graupner) 2,85 m', cat: 'Pente / thermique · 4 volets', tailName: 'empennage en croix, profondeur monobloc',
+    desc: "Planeur 4 volets de Tangent Modelltechnik (Graupner) : 2,85 m, 55 dm², 2,65 kg, fuselage blanc de 1,33 m, profil HQ/W 2,5/10, saumons elliptiques, empennage en croix à profondeur monobloc qui traverse la dérive (centrage 92 mm, calage +1°). Polyvalent : thermique, pente, voltige douce ; se pose en butterfly.",
+    mass: 2.65, margin: 0.09, crashV: 4, crashSpeed: 19, diff: 0.4, trimSpeed: 11, launch: 'main', fmV: 3,
     fmDef: [{ camF: -1.5, camA: -1 }, { snap: 2 }, { camF: 4, camA: 2, snap: 3 }],
     paint: { finText: 'FLAMINGO', finTextColor: '#ffffff', top: 0xffffff, bottom: 0xffffff, fin: 0xe6007e,
       bands: [{ a: 0.84, b: 1.01, top: 0xe6007e, bot: 0xe6007e }, { a: 0.42, b: 0.48, bot: 0xe6007e, slant: 0.3 }, { a: 0.66, b: 0.70, top: 0xe6007e }],
@@ -922,10 +922,12 @@ const GLIDERS = [
       { span: 0.62, c0: 0.235, c1: 0.218, sweep: 0.8, dih: 2.2, twist: 0, ctrl: 'flap', cf: 0.24 },
       { span: 0.58, c0: 0.218, c1: 0.168, sweep: 1.5, dih: 2.2, twist: -1.0, ctrl: 'ail', cf: 0.24 },
       { span: 0.225, c0: 0.168, round: true, dih: 7, twist: -1.5, ctrl: 'ail', cf: 0.24 }] },   // saumons elliptiques relevés
-    stab: { root: [-0.853, 0.249, 0], sections: [
+    stab: { root: [-0.79, 0.078, 0], sections: [   // traverse la dérive au quart de sa hauteur
       { span: 0.21, c0: 0.115, c1: 0.095, sweep: 8, dih: 0, ctrl: 'ele', cf: 1.0, am: true },
       { span: 0.07, c0: 0.095, round: true, ctrl: 'ele', cf: 1.0, am: true }] },
-    fin: { root: [-0.70, 0.004, 0], sections: [{ span: 0.245, c0: 0.21, c1: 0.12, sweep: 33, ctrl: 'rud', cf: 0.42 }] },   // dérive en flèche, gouverne jusqu'au bas de la poutre
+    fin: { root: [-0.655, -0.018, 0], sections: [   // congé arrondi sur la poutre, dérive haute en flèche, charnière presque verticale
+      { span: 0.045, c0: 0.27, c1: 0.21, sweep: 45, ctrl: 'rud', cf: 0.33 },
+      { span: 0.215, c0: 0.21, c1: 0.115, sweep: 31, ctrl: 'rud', cf: 0.42 }] },
     fuse: { color: 0xf8f8f6, canopy: [0.375, 0.02], canopyColor: 0x15171b, bulge: 0.010, st: [
       [0.400, 0.002, 0.002, -0.018], [0.393, 0.010, 0.011, -0.018], [0.378, 0.018, 0.020, -0.017], [0.345, 0.026, 0.029, -0.015],
       [0.270, 0.033, 0.037, -0.013], [0.150, 0.036, 0.041, -0.012], [0.020, 0.035, 0.040, -0.013], [-0.090, 0.030, 0.033, -0.013],
@@ -999,7 +1001,7 @@ const GLIDERS = [
     id: 'fish', name: 'Le Fish (Steve Lange) 1,5 m', cat: 'Pente · voltige 3 axes', tailName: 'stabilisateur monobloc « Madstab », grande dérive',
     desc: "Le planeur de voltige de pente par excellence, d'après les plans de Steve Lange : 1,50 m, 28 dm², 1 kg en construction classique, profil SB96V, aile trapèze à bord d'attaque droit et saumons carrés, flaperons pleine envergure avec snap-flap dans les deux sens, stabilisateur monobloc, très grande dérive et fuselage « poisson » de 18 cm de haut à flancs plats pour la tranche, les déclenchés et les tumbles.",
     mass: 1.0, margin: 0.05, crashV: 6, crashSpeed: 24, diff: 0.1, trimSpeed: 12, launch: 'main',
-    snap2: true, fmV: 3, fmDef: [{ camA: -1.5, snap: 3 }, { snap: 5 }, { camA: 3, snap: 5 }],
+    snap2: true, fmV: 4, fmDef: [{ camA: -1.5, snap: 3 }, { snap: 5 }, { camA: 3, snap: 5 }],
     paint: { finText: 'FISH', finTextColor: '#111111', top: 0xe8202a, bottom: 0xffffff, fin: 0xe8202a,
       finBands: [{ a: 0.55, b: 0.68, top: 0xffffff, bot: 0xffffff }, { a: 0.68, b: 0.74, top: 0x111111, bot: 0x111111 }],
       bands: [{ a: 0.40, b: 0.47, top: 0xffffff }, { a: 0.47, b: 0.50, top: 0x111111 }, { a: 0.86, b: 1.01, top: 0xffd400, bot: 0xe8202a },
@@ -1013,13 +1015,15 @@ const GLIDERS = [
     // « Madstab » : stabilisateur monobloc en flèche, posé sur la poutre, 460 mm d'envergure
     stab: { root: [-0.536, 0.034, 0], sections: [{ span: 0.215, c0: 0.155, c1: 0.075, sweep: 7, dih: 0, ctrl: 'ele', cf: 1.0, am: true }] },
     // grande dérive arrondie de 264 mm : la gouverne descend sous la poutre
-    fin: { root: [-0.585, -0.050, 0], sections: [
-      { span: 0.085, c0: 0.115, c1: 0.232, sweep: -48, ctrl: 'rud', cf: 0.5 },
-      { span: 0.150, c0: 0.232, c1: 0.115, sweep: 31, ctrl: 'rud', cf: 0.47 },
-      { span: 0.022, c0: 0.115, c1: 0.085, sweep: 45, ctrl: 'rud', cf: 0.55 },   // sommet arrondi (deux pans très en flèche)
-      { span: 0.014, c0: 0.085, c1: 0.035, sweep: 68, ctrl: 'rud', cf: 0.6 }] },
+    fin: { root: [-0.615, -0.055, 0], sections: [
+      { span: 0.090, c0: 0.110, c1: 0.216, sweep: -54.5, ctrl: 'rud', cf: 0.7 },   // sous la poutre : la gouverne seule
+      { span: 0.085, c0: 0.216, c1: 0.150, sweep: 40, ctrl: 'rud', cf: 0.5 },
+      { span: 0.060, c0: 0.150, c1: 0.105, sweep: 27, ctrl: 'rud', cf: 0.68 },
+      { span: 0.022, c0: 0.105, c1: 0.070, sweep: 40, ctrl: 'rud', cf: 0.72 },   // sommet arrondi « aileron de requin »
+      { span: 0.012, c0: 0.070, c1: 0.035, sweep: 62, ctrl: 'rud', cf: 0.75 },
+      { span: 0.006, c0: 0.035, c1: 0.010, sweep: 75, ctrl: 'rud', cf: 0.8 }] },
     // fuselage « poisson » à flancs plats : 177 mm de haut, 44 mm de large, aile médiane
-    fuse: { color: 0xe8202a, sq: 5, noseTo: 0.235, noseColor: 0xffd400, canopy: [0.215, -0.07], bulge: 0.004, st: [
+    fuse: { color: 0xe8202a, sq: 5, noseTo: 0.235, noseColor: 0xffd400, st: [
       [0.284, 0.002, 0.004, 0.006], [0.276, 0.010, 0.020, 0.003], [0.264, 0.015, 0.033, 0.002], [0.221, 0.020, 0.055, 0.001],
       [0.158, 0.022, 0.077, 0.002], [0.095, 0.022, 0.086, 0.003], [0.024, 0.022, 0.086, 0.001], [-0.055, 0.022, 0.080, 0.001],
       [-0.134, 0.021, 0.070, 0.003], [-0.213, 0.020, 0.057, 0.010], [-0.292, 0.019, 0.043, 0.016], [-0.371, 0.017, 0.030, 0.021],
