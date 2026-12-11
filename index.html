@@ -157,7 +157,7 @@ kbd{font:11px ui-monospace,Consolas,monospace;background:rgba(255,255,255,.1);bo
   <div id="msg"><div id="msgT"></div><div id="msgS"></div></div>
   <div id="padTag"></div>
   <canvas id="radar" class="glass hidden" width="210" height="210"></canvas>
-  <div id="keys"><kbd>Échap</kbd> menu · <kbd>Espace</kbd> lancer · <kbd>R</kbd> replacer · <kbd>C</kbd> caméra · <kbd>T</kbd> thermiques · <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> modes · <kbd>P</kbd> pause · <kbd>I</kbd> pilote auto · <kbd>L</kbd> atterrir</div>
+  <div id="keys"><kbd>Échap</kbd> menu · <kbd>Espace</kbd> lancer · <kbd>R</kbd> replacer · <kbd>C</kbd> caméra · <kbd>T</kbd> thermiques · <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> modes · <kbd>P</kbd> pause · <kbd>I</kbd> pilote auto · <kbd>L</kbd> atterrir · <kbd>Ctrl</kbd>+<kbd>←</kbd><kbd>↑</kbd><kbd>↓</kbd><kbd>→</kbd> déplacer la vue</div>
 </div>
 
 <div id="menu">
@@ -196,7 +196,7 @@ kbd{font:11px ui-monospace,Consolas,monospace;background:rgba(255,255,255,.1);bo
           <button class="btn" id="fmAuto">Compensation profondeur automatique</button>
           <button class="btn" id="fmReset">Valeurs par défaut de ce planeur</button>
         </div>
-        <p class="help">Comme sur votre radio : chaque planeur garde ses propres modes. <b>Vitesse</b> = volets remontés (réflexe) pour aller vite et traverser ; <b>Thermique</b> = carrossage pour voler lentement et enrouler. La compensation de profondeur (+ = piqué) évite que le planeur change d'assiette en changeant de mode. Le snap-flap baisse les volets quand on tire sur la profondeur (virages serrés F3F). Changement de mode : touches <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd>, ou un inter 3 positions de la radio (onglet Radio, ligne « Modes de vol »). La transition est progressive.</p>
+        <p class="help">Comme sur votre radio : chaque planeur garde ses propres modes. <b>Vitesse</b> = volets remontés (réflexe) pour aller vite et traverser ; <b>Thermique</b> = carrossage pour voler lentement et enrouler. La compensation de profondeur (+ = piqué) évite que le planeur change d'assiette en changeant de mode. Le snap-flap baisse les volets quand on tire sur la profondeur (virages serrés F3F) ; sur le Fish, il les remonte aussi quand on pousse (boucles et virages sur le dos). Changement de mode : touches <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd>, ou un inter 3 positions de la radio (onglet Radio, ligne « Modes de vol »). La transition est progressive.</p>
       </section>
 
       <section id="tab-ia" class="tab">
@@ -260,7 +260,8 @@ kbd{font:11px ui-monospace,Consolas,monospace;background:rgba(255,255,255,.1);bo
 
       <section id="tab-aff" class="tab">
         <div class="grid2">
-          <div class="field"><label>Caméra</label><div class="seg" id="camSeg"><button data-v="pilote">Pilote (réaliste)</button><button data-v="poursuite">Poursuite</button><button data-v="fpv">FPV</button></div></div>
+          <div class="field"><label>Caméra</label><div class="seg" id="camSeg"><button data-v="pilote">Pilote (réaliste)</button><button data-v="poursuite">Poursuite</button><button data-v="fpv">FPV</button></div>
+            <p class="help" style="margin:6px 0 0">Vue pilote déplaçable : glissez sur la vue avec la souris (vers le haut = vers la pente) et la molette pour la hauteur, ou <kbd>Ctrl</kbd>+<kbd>↑</kbd><kbd>↓</kbd> vers la pente, vers l'arrière · <kbd>Ctrl</kbd>+<kbd>←</kbd><kbd>→</kbd> gauche, droite (face à la pente) · <kbd>Pg↑</kbd><kbd>Pg↓</kbd> monter, descendre · <kbd>Maj</kbd> plus vite · <kbd>N</kbd> retour au pilote. Placez-vous en bas de la pente, à une base F3F ou près de l'atterrissage ; la position est gardée pour chaque terrain. <button type="button" id="camResetBtn">Revenir au pilote</button></p></div>
           <div class="field"><label>Qualité graphique (recharge)</label><div class="seg" id="qualSeg"><button data-v="haute">Haute</button><button data-v="basse">Basse</button></div></div>
           <div class="field"><label>Zoom automatique (vue pilote) <span id="zoomV"></span></label><input type="range" id="zoom" min="0" max="100" step="5"></div>
           <div class="field"><label>Champ de vision <span id="fovV"></span></label><input type="range" id="fov" min="25" max="75" step="1"></div>
@@ -610,6 +611,18 @@ function roughInit() {
   const pass = (src, f) => { const o = new Float32Array(N); for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { let a = 0, c = 0; for (let v = Math.max(0, j - 1); v <= Math.min(n - 1, j + 1); v++) for (let u = Math.max(0, i - 1); u <= Math.min(n - 1, i + 1); u++) { const q = src[v * n + u]; if (f === 'max') { if (q > a) a = q; } else { a += q; c++; } } o[j * n + i] = f === 'max' ? a : a / c; } return o; };
   R.obs = pass(pass(ob, 'max'), 'avg');   // lisières et haies élargies d'une maille puis adoucies
   R.lz = pass(lz, 'avg');
+  // profondeur de l'eau (m, négative à terre) pour le rendu : relief sous la surface, ou distance au rivage
+  const dep = new Float32Array(N);
+  if (MAP.real) {
+    const big = 1e9, dist = new Float32Array(N);
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const c = MAP.cls(-R.half + (i + 0.5) * res, -R.half + (j + 0.5) * res); dist[j * n + i] = c === 9 || c === 13 ? big : 0; }
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const k = j * n + i; if (!dist[k]) continue; let m = dist[k]; if (i) m = Math.min(m, dist[k - 1] + 1); if (j) m = Math.min(m, dist[k - n] + 1); if (i && j) m = Math.min(m, dist[k - n - 1] + 1.414); if (j && i < n - 1) m = Math.min(m, dist[k - n + 1] + 1.414); dist[k] = m; }
+    for (let j = n - 1; j >= 0; j--) for (let i = n - 1; i >= 0; i--) { const k = j * n + i; if (!dist[k]) continue; let m = dist[k]; if (i < n - 1) m = Math.min(m, dist[k + 1] + 1); if (j < n - 1) m = Math.min(m, dist[k + n] + 1); if (i < n - 1 && j < n - 1) m = Math.min(m, dist[k + n + 1] + 1.414); if (i && j < n - 1) m = Math.min(m, dist[k + n - 1] + 1.414); dist[k] = m; }
+    for (let k = 0; k < N; k++) dep[k] = dist[k] ? Math.min(19, 0.3 + (dist[k] - 0.5) * res * 0.08) : -0.6;
+  } else for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) dep[j * n + i] = WATER - baseHeight(-R.half + (i + 0.5) * res, -R.half + (j + 0.5) * res);
+  const b8 = new Uint8Array(N); for (let k = 0; k < N; k++) b8[k] = Math.round(clamp((dep[k] + 4) / 24, 0, 1) * 255);
+  R.depthTex = new THREE.DataTexture(b8, n, n, THREE.RedFormat, THREE.UnsignedByteType);
+  R.depthTex.magFilter = R.depthTex.minFilter = THREE.LinearFilter; R.depthTex.needsUpdate = true;
 }
 const RG = { obs: 0 };
 function rough(x, z) {   // ln z0 (renvoyé) et hauteur d'obstacle (RG.obs), interpolés
@@ -896,25 +909,28 @@ const GLIDERS = [
     rates: { ail: 22, ele: 12, rud: 28, crowAil: 14, crowFlap: 55, crowEle: 0, flapAil: 11 }
   },
   {
-    id: 'flamingo', name: 'Flamingo 2006 2,85 m (Tangent / Graupner)', cat: 'Thermique / pente · 4 volets', tailName: 'empennage en croix',
-    desc: "Planeur moulé de 2,85 m, 55 dm², ≈ 2,5 kg, profil HQ 2.5/10 (données revendeurs ; traînée et portance estimées). Lourd et rapide : à l'aise en pente, il lui faut de bonnes bulles en plaine.",
-    mass: 2.5, margin: 0.10, crashV: 4, crashSpeed: 18, diff: 0.45, trimSpeed: 10.5, launch: 'main',
+    id: 'flamingo', name: 'Flamingo 2006 (Tangent / Graupner) 2,85 m', cat: 'Pente / thermique · 4 volets', tailName: 'empennage en T, profondeur monobloc',
+    desc: "Planeur 4 volets de Tangent Modelltechnik (Graupner) : 2,85 m, 55 dm², 2,65 kg, fuselage blanc de 1,33 m, profil HQ/W 2,5/10, saumons elliptiques, empennage en T à profondeur monobloc (centrage 92 mm, calage +1°). Polyvalent : thermique, pente, voltige douce ; se pose en butterfly.",
+    mass: 2.65, margin: 0.09, crashV: 4, crashSpeed: 19, diff: 0.4, trimSpeed: 11, launch: 'main', fmV: 1,
+    fmDef: [{ camF: -1.5, camA: -1 }, { snap: 2 }, { camF: 4, camA: 2, snap: 3 }],
     paint: { finText: 'FLAMINGO', finTextColor: '#ffffff', top: 0xffffff, bottom: 0xffffff, fin: 0xe6007e,
       bands: [{ a: 0.84, b: 1.01, top: 0xe6007e, bot: 0xe6007e }, { a: 0.42, b: 0.48, bot: 0xe6007e, slant: 0.3 }, { a: 0.66, b: 0.70, top: 0xe6007e }],
       tail: { top: 0xffffff, bottom: 0xffffff, bands: [{ a: 0.72, b: 1.01, top: 0xe6007e, bot: 0xe6007e }] } },
-    airfoil: { a0: -2.3 * DEG, clmax: 1.15, clmin: 0.6, cd0: 0.0105, cm0: -0.045, e: 0.9, th: 0.10, cam: 0.025 },
+    airfoil: { a0: -2.6 * DEG, clmax: 1.2, clmin: 0.55, cd0: 0.0095, cm0: -0.055, e: 0.92, th: 0.10, cam: 0.025 },
     wing: { root: [0, 0, 0], inc: 1.0, sections: [
-      { span: 0.55, c0: 0.23, c1: 0.215, sweep: 0, dih: 2.5, twist: 0, ctrl: 'flap', cf: 0.25 },
-      { span: 0.55, c0: 0.215, c1: 0.17, sweep: 1.5, dih: 2.5, twist: -0.5, ctrl: 'ail', cf: 0.25 },
-      { span: 0.325, c0: 0.17, c1: 0.10, sweep: 6, dih: 5, twist: -1.5, ctrl: 'ail', cf: 0.25 }] },
-    stab: { root: [-0.93, 0.010, 0], sections: [{ span: 0.28, c0: 0.14, c1: 0.10, sweep: 8, dih: 0, ctrl: 'ele', cf: 0.38 }] },
-    fin: { root: [-0.87, 0.012, 0], sections: [{ span: 0.22, c0: 0.19, c1: 0.10, sweep: 30, ctrl: 'rud', cf: 0.42 }] },
-    fuse: { color: 0xffffff, canopy: [0.36, 0.14], bulge: 0.012, st: [
-      [0.420, 0.002, 0.002, -0.016], [0.414, 0.010, 0.011, -0.016], [0.400, 0.018, 0.020, -0.015], [0.370, 0.026, 0.029, -0.013],
-      [0.300, 0.034, 0.038, -0.011], [0.180, 0.037, 0.042, -0.011], [0.040, 0.035, 0.040, -0.013], [-0.080, 0.030, 0.033, -0.013],
-      [-0.200, 0.021, 0.022, -0.008], [-0.320, 0.015, 0.015, -0.002], [-0.550, 0.012, 0.012, 0.004], [-0.850, 0.0100, 0.0100, 0.009],
-      [-0.990, 0.008, 0.008, 0.012], [-1.020, 0.003, 0.003, 0.013]] },
-    rates: { ail: 22, ele: 10, rud: 22, crowAil: 16, crowFlap: 55, crowEle: 0, flapAil: 9 }
+      { span: 0.62, c0: 0.235, c1: 0.218, sweep: 0.8, dih: 2.2, twist: 0, ctrl: 'flap', cf: 0.24 },
+      { span: 0.58, c0: 0.218, c1: 0.168, sweep: 1.5, dih: 2.2, twist: -1.0, ctrl: 'ail', cf: 0.24 },
+      { span: 0.225, c0: 0.168, round: true, dih: 2.2, twist: -1.5, ctrl: 'ail', cf: 0.24 }] },
+    stab: { root: [-0.86, 0.248, 0], sections: [
+      { span: 0.21, c0: 0.115, c1: 0.095, sweep: 8, dih: 0, ctrl: 'ele', cf: 1.0, am: true },
+      { span: 0.07, c0: 0.095, round: true, ctrl: 'ele', cf: 1.0, am: true }] },
+    fin: { root: [-0.74, 0.014, 0], sections: [{ span: 0.235, c0: 0.20, c1: 0.125, sweep: 27, ctrl: 'rud', cf: 0.40 }] },
+    fuse: { color: 0xf8f8f6, canopy: [0.30, 0.15], bulge: 0.012, st: [
+      [0.400, 0.002, 0.002, -0.018], [0.393, 0.010, 0.011, -0.018], [0.378, 0.018, 0.020, -0.017], [0.345, 0.026, 0.029, -0.015],
+      [0.270, 0.033, 0.037, -0.013], [0.150, 0.036, 0.041, -0.012], [0.020, 0.035, 0.040, -0.013], [-0.090, 0.030, 0.033, -0.013],
+      [-0.210, 0.021, 0.022, -0.008], [-0.330, 0.014, 0.014, -0.002], [-0.560, 0.011, 0.011, 0.004], [-0.800, 0.0095, 0.0095, 0.009],
+      [-0.900, 0.008, 0.008, 0.011], [-0.930, 0.003, 0.003, 0.012]] },
+    rates: { ail: 20, ele: 6, rud: 25, crowAil: 15, crowFlap: 60, crowEle: 0, flapAil: 10 }
   },
   {
     id: 'dlg', name: 'DLG / F3K 1,5 m', cat: 'Thermique · lancer main', tailName: 'poutre carbone, empennage classique',
@@ -980,17 +996,18 @@ const GLIDERS = [
   },
   {
     id: 'fish', name: 'Le Fish (Steve Lange) 1,5 m', cat: 'Pente · voltige 3 axes', tailName: 'empennage classique, fuselage « poisson »',
-    desc: "Le planeur de voltige de pente par excellence : profil épais symétrique, ailerons pleine envergure, grande dérive et fuselage à flancs plats pour la tranche, les déclenchés et les tumbles.",
-    mass: 0.70, margin: 0.05, crashV: 6, crashSpeed: 22, diff: 0.1, trimSpeed: 11, launch: 'main',
+    desc: "Le planeur de voltige de pente par excellence, d'après les plans de Steve Lange : 1,50 m, 28 dm², 1 kg en construction classique, profil SB96V, bord d'attaque droit, flaperons pleine envergure avec snap-flap dans les deux sens, grande dérive et fuselage haut à flancs plats pour la tranche, les déclenchés et les tumbles.",
+    mass: 1.0, margin: 0.05, crashV: 6, crashSpeed: 24, diff: 0.1, trimSpeed: 12, launch: 'main',
+    snap2: true, fmV: 2, fmDef: [{ camA: -1.5, snap: 3 }, { snap: 5 }, { camA: 3, snap: 5 }],
     paint: { finText: 'FISH', finTextColor: '#111111', top: 0xe8202a, bottom: 0xffffff, fin: 0xe8202a,
       finBands: [{ a: 0.55, b: 0.68, top: 0xffffff, bot: 0xffffff }, { a: 0.68, b: 0.74, top: 0x111111, bot: 0x111111 }],
       bands: [{ a: 0.40, b: 0.47, top: 0xffffff }, { a: 0.47, b: 0.50, top: 0x111111 }, { a: 0.86, b: 1.01, top: 0xffd400, bot: 0xe8202a },
         { a: 0.20, b: 0.30, bot: 0x111111, slant: 0.5 }, { a: 0.55, b: 0.65, bot: 0xe8202a, slant: 0.5 }],
       tail: { top: 0xe8202a, bottom: 0xffffff, bands: [{ a: 0.80, b: 1.01, top: 0xffd400, bot: 0xe8202a }] } },
-    airfoil: { a0: 0, clmax: 1.1, clmin: 1.1, cd0: 0.012, cm0: 0, e: 0.88, th: 0.12, cam: 0 },
+    airfoil: { a0: 0, clmax: 1.08, clmin: 1.05, cd0: 0.0105, cm0: 0, e: 0.88, th: 0.10, cam: 0 },
     wing: { root: [0, 0, 0], inc: 0, sections: [
-      { span: 0.55, c0: 0.200, c1: 0.185, sweep: 0, dih: 0, twist: 0, ctrl: 'ail', cf: 0.28 },
-      { span: 0.21, c0: 0.185, round: true, dih: 0, twist: 0, ctrl: 'ail', cf: 0.28 }] },
+      { span: 0.55, c0: 0.215, c1: 0.185, sweep: 0, dih: 0.5, twist: 0, ctrl: 'ail', cf: 0.27 },
+      { span: 0.20, c0: 0.185, round: true, dih: 0.5, twist: 0, ctrl: 'ail', cf: 0.27 }] },
     stab: { root: [-0.60, 0.02, 0], sections: [{ span: 0.20, c0: 0.13, c1: 0.11, sweep: 4, dih: 0, ctrl: 'ele', cf: 0.45 }, { span: 0.06, c0: 0.11, round: true, ctrl: 'ele', cf: 0.45 }] },
     fin: { root: [-0.56, 0.024, 0], sections: [{ span: 0.17, c0: 0.20, c1: 0.12, sweep: 25, ctrl: 'rud', cf: 0.5 }] },
     fuse: { color: 0xe8202a, sq: 4.5, noseTo: 0.25, noseColor: 0xffd400, canopy: [0.24, 0.06], bulge: 0.01, st: [
@@ -1013,7 +1030,7 @@ function roundSections(secs) {
       const c = Math.max(c0 * 0.1, c0 * Math.sqrt(Math.max(0, 1 - (s / L) * (s / L))));
       const x = (c0 - c) * 0.62 + s * Math.tan((sec.sweep || 0) * DEG), ds = s - sP;
       out.push({ span: ds, c0: cP, c1: c, sweep: Math.atan((x - xP) / ds) / DEG, dih: sec.dih, twist: lerp(tw0, tw1, s / L),
-        ctrl: sec.ctrl && cP > c0 * 0.55 ? sec.ctrl : undefined, cf: sec.cf, sub: true });
+        ctrl: sec.ctrl && (cP > c0 * 0.55 || sec.am) ? sec.ctrl : undefined, cf: sec.cf, am: sec.am, sub: true });
       sP = s; xP = x; cP = c;
     }
     tw = tw1;
@@ -1141,10 +1158,10 @@ function coeffs(p, alpha, delta, spoil) {
   if (a > Math.PI) a -= 2 * Math.PI; else if (a < -Math.PI) a += 2 * Math.PI;
   // gouverne : efficacité qui sature au-delà de ~25°, et un volet braqué augmente le CL max
   const dc = clamp(delta, -0.45, 0.45), dl = dc + 0.05 * (delta - dc);
-  let ae = a - p.a0 + 0.26 * Math.tanh(p.tau * dl / 0.26);
+  let ae = a - p.a0 + (p.am ? delta : 0.26 * Math.tanh(p.tau * dl / 0.26));
   if (ae > Math.PI) ae -= 2 * Math.PI; else if (ae < -Math.PI) ae += 2 * Math.PI;
   const x = Math.abs(ae), sg = ae >= 0 ? 1 : -1;
-  const cmx = ae >= 0 ? p.clmax + 1.6 * p.cf * Math.sin(clamp(delta, 0, 0.9)) : p.clmin + 1.6 * p.cf * Math.sin(clamp(-delta, 0, 0.9));
+  const cmx = p.am ? (ae >= 0 ? p.clmax : p.clmin) : ae >= 0 ? p.clmax + 1.6 * p.cf * Math.sin(clamp(delta, 0, 0.9)) : p.clmin + 1.6 * p.cf * Math.sin(clamp(-delta, 0, 0.9));
   const asl = cmx / p.a;
   let cl, st = 0;
   if (x < 0.75 * asl) cl = p.a * x;
@@ -1154,7 +1171,7 @@ function coeffs(p, alpha, delta, spoil) {
   if (spoil > 0) cl *= (1 - 0.45 * spoil);
   const sn = Math.sin(ae);
   let cd = p.cd0 * (1 + 0.5 * (cl - 0.35) * (cl - 0.35)) + (1 - st) * cl * cl / (Math.PI * p.e * p.AR) + st * 1.2 * sn * sn;
-  if (p.cf) { const sd = Math.sin(delta); cd += p.cf * 1.0 * sd * sd; }
+  if (p.cf && !p.am) { const sd = Math.sin(delta); cd += p.cf * 1.0 * sd * sd; }
   cd += spoil * 0.09;
   CO.cl = cl; CO.cd = cd;
   CO.cm = (1 - st) * (p.cm0 + p.cmd * dc) - st * 0.3 * sn;
@@ -1169,6 +1186,7 @@ function defaultModes(g) {
     { camF: hasFlap ? -1.5 : 0, camA: hasAil ? -1 : 0, ele: 0, ailRate: 100, eleRate: 85, snap: 0 },
     { camF: 0, camA: 0, ele: 0, ailRate: 100, eleRate: 100, snap: 0 },
     { camF: hasFlap ? 4 : 0, camA: hasAil ? 2.5 : 0, ele: 0, ailRate: 110, eleRate: 110, snap: 0 }];
+  (g.def.fmDef || []).forEach((o, i) => Object.assign(m[i], o));
   m[0].ele = g.modeEle(m[0], 1.35); m[2].ele = g.modeEle(m[2], 0.85);
   return m;
 }
@@ -1234,6 +1252,7 @@ class Glider {
           cf = sec.cf; const th = Math.acos(2 * cf - 1);
           tau = 0.85 * (1 - (th - Math.sin(th)) / Math.PI);
           cmd = -0.5 * Math.sin(th) * (1 - Math.cos(th)) * 0.8;
+          if (sec.am) { tau = 1; cmd = 0; }   // profondeur monobloc
         }
         const k = vertical || sec.sub ? 1 : 2, isTipSec = si === sd.sections.length - 1;
         for (let j = 0; j < k; j++) {
@@ -1242,7 +1261,7 @@ class Glider {
           const p = {
             pos, s: sVec, n: nVec, area: ch * sec.span / k, chord: ch, inc: ((sd.inc || 0) + lerp(tw0, tw1, m)) * DEG,
             a0: af.a0, clmax: af.clmax * (kind === 'wing' && isTipSec ? 1 + (Math.random() - 0.5) * 0.04 : 1), clmin: af.clmin, cd0: af.cd0, cm0: af.cm0, e: af.e,
-            dkey, tau, cf, cmd, spoil: sec.ctrl === 'spoiler', isWing: kind === 'wing', isTail: kind === 'stab', side,
+            dkey, tau, cf, cmd, am: !!sec.am, spoil: sec.ctrl === 'spoiler', isWing: kind === 'wing', isTail: kind === 'stab', side,
             wb: new V3(), cl: 0, AR: 1, a: 1, kind
           };
           this.panels.push(p); here.push(p); areaTotal += p.area;
@@ -1461,7 +1480,7 @@ class Glider {
     d.elevR = -a * R.ail - e * R.ele + this.trimDelta; d.elevL = a * R.ail - e * R.ele + this.trimDelta;
     d.spoiler = crow;
     // mode de vol : carrossage volets / ailerons (+ = bord de fuite bas), compensation profondeur, snap-flap à cabrer
-    const sn = Math.max(0, e) * M.snap * DEG, cF = M.camF * DEG + sn, cA = M.camA * DEG + sn * 0.6, cE = M.ele * DEG;
+    const sn = (this.def.snap2 ? e : Math.max(0, e)) * M.snap * DEG, cF = M.camF * DEG + sn, cA = M.camA * DEG + sn * 0.6, cE = M.ele * DEG;
     d.flapR += cF; d.flapL += cF; d.ailR += cA; d.ailL += cA; d.elevR += cA + cE; d.elevL += cA + cE;
     d.ele += cE; d.vtR += cE; d.vtL += cE;
     if (this.tow) { const lp = -2 * DEG; d.ele += lp; d.vtR += lp; d.vtL += lp; d.elevR += lp; d.elevL += lp; }   // mode « lancement » au sandow : 2° à cabrer
@@ -1827,14 +1846,91 @@ function addRealFeatures(wmat) {
     m.castShadow = m.receiveShadow = true; scene.add(m);
   }
 }
+
+// --------- Eau : couleur selon la profondeur (fond visible au bord), mousse sur la plage, vaguelettes qui suivent
+// le vent : miroir par calme, clapot par vent fort, risées sombres qui avancent avec les rafales ---------
+const WU = {
+  uT: { value: 0 }, uD1: { value: new THREE.Vector2() }, uD2: { value: new THREE.Vector2() }, uD3: { value: new THREE.Vector2() },
+  uDepth: { value: null }, uDepthK: { value: new THREE.Vector2(1600, 3200) }, uSea: { value: 0 },
+  uShallow: { value: new THREE.Color() }, uDeep: { value: new THREE.Color() }, uBottom: { value: new THREE.Color() },
+  uGm: { value: [] }, uGa: { value: [] }, uAir: { value: new THREE.Vector2() }, uAirT: { value: 0 }, uWDir: { value: new THREE.Vector2(0, -1) }, uWref: { value: 8 }, uSg: { value: 0.1 }
+};
+function makeWaterMaterial() {
+  const sea = !!MAP.sea, m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.08, metalness: 0, normalMap: makeWaterNormals() });
+  WU.uSea.value = sea ? 1 : 0; WU.uDepth.value = ROUGH.depthTex; WU.uDepthK.value.set(ROUGH.half, ROUGH.n * ROUGH.res);
+  WU.uShallow.value.set(sea ? 0x2c8c8c : 0x3f6650); WU.uDeep.value.set(sea ? 0x0b3146 : 0x123341); WU.uBottom.value.set(sea ? 0xb9a67d : 0x6f6448);
+  WU.uGm.value = GUST.u.map(g => new THREE.Vector4(g.ka, g.kc, g.w, g.ph)); WU.uGa.value = GUST.u.map(g => g.amp);
+  m.onBeforeCompile = sh => {
+    Object.assign(sh.uniforms, WU);
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWPos;')
+      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+varying vec3 vWPos;
+uniform float uT, uSea, uAirT, uWref, uSg;
+uniform vec2 uD1, uD2, uD3, uDepthK, uAir, uWDir;
+uniform sampler2D uDepth;
+uniform vec3 uShallow, uDeep, uBottom;
+uniform vec4 uGm[${GUST.u.length}];
+uniform float uGa[${GUST.u.length}];
+float wDepth(vec2 p) { vec2 t = (p + uDepthK.x) / uDepthK.y; if (any(lessThan(t, vec2(0.0))) || any(greaterThan(t, vec2(1.0)))) return 20.0; return texture2D(uDepth, t).r * 24.0 - 4.0; }
+float wGust(vec2 p) { vec2 q = p - uAir; float pa = dot(q, uWDir), pc = q.y * uWDir.x - q.x * uWDir.y, n = 0.0;
+  for (int i = 0; i < ${GUST.u.length}; i++) n += uGa[i] * sin(uGm[i].x * pa + uGm[i].y * pc + uGm[i].z * uAirT + uGm[i].w);
+  return exp(uSg * n - 0.5 * uSg * uSg); }
+float wDep; float wChop; float wFoam; vec3 wNW = vec3(0.0, 1.0, 0.0);`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+{
+  vec2 p = vWPos.xz;
+  wDep = wDepth(p);
+  float U = uWref * wGust(p) * (0.75 + 0.5 * texture2D(normalMap, p / 260.0 + uD3 * 0.2).b);   // rafales et risées
+  wChop = smoothstep(0.6, 9.0, U) * smoothstep(-0.2, 1.5, wDep);
+  vec3 col = mix(uShallow, uDeep, smoothstep(0.3, uSea > 0.5 ? 9.0 : 5.0, wDep));
+  col = mix(uBottom, col, smoothstep(0.0, uSea > 0.5 ? 1.2 : 0.7, wDep));   // très peu d'eau : on voit le fond
+  float n1 = texture2D(normalMap, p / 3.1 + uD2).r;
+  wFoam = 0.0;
+  if (uSea > 0.5) {
+    float br = fract(wDep * 0.42 - uT * 0.10 + n1 * 0.15);   // vagues qui déferlent en avançant vers la plage
+    wFoam = (1.0 - smoothstep(0.4, 3.0, wDep)) * smoothstep(0.80, 0.97, br) + (1.0 - smoothstep(0.0, 0.35, wDep)) * 0.8;
+    wFoam += smoothstep(0.80, 0.95, n1) * smoothstep(10.0, 16.0, U) * 0.7;   // moutons par vent fort
+  } else wFoam = (1.0 - smoothstep(0.0, 0.2, wDep)) * 0.35;   // liseré clair au bord d'un lac
+  wFoam = clamp(wFoam, 0.0, 1.0) * smoothstep(-0.3, 0.05, wDep);
+  diffuseColor.rgb = mix(col, vec3(0.92, 0.94, 0.95), wFoam);
+}`)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+roughnessFactor = mix(mix(0.04, 0.12, wChop) + 0.10 * wChop * smoothstep(60.0, 700.0, length(vViewPosition)), 0.75, wFoam);`)
+      .replace('#include <normal_fragment_maps>', `{
+  vec2 p = vWPos.xz;
+  vec3 a = texture2D(normalMap, p / 19.0 + uD1).xyz * 2.0 - 1.0, b = texture2D(normalMap, p / 6.3 + uD2).xyz * 2.0 - 1.0, c = texture2D(normalMap, p / 61.0 + uD3).xyz * 2.0 - 1.0;
+  vec2 sl = a.xy / max(a.z, 0.2) * 0.55 + b.xy / max(b.z, 0.2) * 0.35 + c.xy / max(c.z, 0.2) * (0.25 + 0.35 * uSea);
+  float k = (mix(0.03, 0.22, wChop) + 0.06 * uSea * smoothstep(0.5, 4.0, wDep)) / (1.0 + length(vViewPosition) / 400.0);   // au loin, les vaguelettes se fondent (plus de scintillement)
+  vec3 nW = normalize(vec3(sl.x * k, 1.0, sl.y * k)); wNW = nW;
+  normal = normalize((viewMatrix * vec4(nW, 0.0)).xyz);
+}`)
+      .replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>
+{   // au ras de l'horizon, l'eau reflète les collines et les forêts du bord, pas le ciel : reflet assombri
+  vec3 rr = reflect(normalize(vWPos - cameraPosition), wNW);
+  radiance *= mix(vec3(0.20, 0.25, 0.21), vec3(1.0), smoothstep(-0.01, 0.14, rr.y));
+}`);
+  };
+  m.customProgramCacheKey = () => 'eau-v2';
+  return m;
+}
+function waterUpdate(dt) {
+  const W = S.wind * WCAL.k, dx = WIND.dx, dz = WIND.dz;
+  WU.uT.value += dt;
+  const v1 = (0.25 + 0.05 * W) * dt, v2 = (0.12 + 0.03 * W) * dt, v3 = (0.05 + 0.015 * W) * dt;   // en tuiles / s (vaguelettes poussées par le vent)
+  WU.uD1.value.x -= dx * v1 / 19; WU.uD1.value.y -= dz * v1 / 19;
+  WU.uD2.value.x -= (dx * 0.9 - dz * 0.4) * v2 / 6.3; WU.uD2.value.y -= (dz * 0.9 + dx * 0.4) * v2 / 6.3;
+  WU.uD3.value.x -= dx * v3 / 61 * 0.6; WU.uD3.value.y -= dz * v3 / 61 * 0.6;
+  WU.uAir.value.set(AIR.ox, AIR.oz); WU.uAirT.value = AIR.t; WU.uWDir.value.set(dx, dz); WU.uWref.value = W;
+  WU.uSg.value = Math.min(0.3, 0.75 * 0.142 * Math.pow(S.turb / 35, 0.85) * MAP.turb * (0.8 + 0.35 * TH.sun));
+}
 const world = {};
 function buildWorld() {
   const grass = makeGrassTexture();
   scene.add(makeTerrain(2000, HQ ? 400 : 260, 0, 100, null, true, grass));
   scene.add(makeTerrain(18000, 220, 0, 350, { x0: -1000, x1: 1000, z0: -900, z1: 1100 }, false));
-  const waterSz = MAP.sea ? 40000 : 9000, wn = makeWaterNormals();
-  wn.repeat.set(waterSz / 45, waterSz / 45);
-  const water = new THREE.Mesh(new THREE.PlaneGeometry(waterSz, waterSz), new THREE.MeshStandardMaterial({ color: MAP.sea ? 0x1f5470 : 0x24506e, roughness: 0.12, metalness: 0.1, normalMap: wn, normalScale: new THREE.Vector2(0.22, 0.22) }));
+  const waterSz = MAP.sea ? 40000 : 9000;
+  const water = new THREE.Mesh(new THREE.PlaneGeometry(waterSz, waterSz), makeWaterMaterial());
   water.rotation.x = -Math.PI / 2; water.position.set(0, WATER, MAP.real ? 0 : MAP.sea ? 12000 : 1500); scene.add(water); world.water = water;
   water.visible = !MAP.real || MAP.sea;
   if (MAP.real) addRealFeatures(water.material);
@@ -1873,7 +1969,7 @@ function buildWorld() {
   const sc = document.createElement('canvas'); sc.width = 8; sc.height = 64; const sx = sc.getContext('2d');
   for (let i = 0; i < 5; i++) { sx.fillStyle = i % 2 ? '#ffffff' : '#ff3b1f'; sx.fillRect(0, i * 64 / 5, 8, 64 / 5 + 1); }
   const st = new THREE.CanvasTexture(sc); st.colorSpace = THREE.SRGBColorSpace;
-  const sockG = new THREE.CylinderGeometry(0.24, 0.1, 1.5, 14, 1, true); sockG.rotateZ(-Math.PI / 2); sockG.translate(0.75, 0, 0);
+  const sockG = new THREE.CylinderGeometry(0.1, 0.24, 1.5, 14, 1, true); sockG.rotateZ(-Math.PI / 2); sockG.translate(0.75, 0, 0);   // embouchure large au mât, pointe étroite sous le vent
   const sock = new THREE.Mesh(sockG, new THREE.MeshStandardMaterial({ map: st, side: THREE.DoubleSide, roughness: 0.8 })); sock.castShadow = true;
   world.sock = new THREE.Group(); world.sock.position.set(wsx, wsh + 4.1, wsz); world.sock.add(sock); scene.add(world.sock);
   world.sockPos = new V3(wsx, wsh + 4.1, wsz);
@@ -1981,8 +2077,9 @@ function readLaunch(pad) {
 const expo = (x, e) => (1 - e) * x + e * x * x * x;
 function updateInput(dt) {
   const sens = S.kbSens / 100;
-  const tA = (keys.has('ArrowRight') ? 1 : 0) - (keys.has('ArrowLeft') ? 1 : 0);
-  const tE = (keys.has('ArrowDown') ? 1 : 0) - (keys.has('ArrowUp') ? 1 : 0);
+  const kc = !camCtrl();   // Ctrl + flèches : déplacement de la vue pilote, pas les gouvernes
+  const tA = kc ? (keys.has('ArrowRight') ? 1 : 0) - (keys.has('ArrowLeft') ? 1 : 0) : 0;
+  const tE = kc ? (keys.has('ArrowDown') ? 1 : 0) - (keys.has('ArrowUp') ? 1 : 0) : 0;
   const tR = (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0);
   IN.kbA = approach(IN.kbA, tA * sens, (tA ? 3.5 : 6) * dt);
   IN.kbE = approach(IN.kbE, tE * sens * 0.8, (tE ? 3 : 6) * dt);
@@ -2031,6 +2128,8 @@ addEventListener('keydown', e => {
   else if (e.code === 'KeyI') apToggle();
   else if (e.code === 'KeyL') apAtterrirMaintenant();
   else if (e.code === 'KeyH') { S.showHud = !S.showHud; save(); applyHudVis(); }
+  else if (e.code === 'KeyN' && S.cam === 'pilote') { camReset(); showMsg('Vue pilote', 'caméra revenue au pilote', 1.5); }
+  else if (CAM_KEYS.includes(e.code) && (camCtrl() || e.code.startsWith('Page')) && S.cam === 'pilote' && !camMoved()) showMsg('Caméra déplacée', 'Ctrl + ↑ ↓ : vers la pente, vers l’arrière · Ctrl + ← → : gauche, droite · Pg↑ Pg↓ : monter, descendre · Maj : vite · N : retour au pilote', 4);
 });
 addEventListener('keyup', e => keys.delete(e.code));
 addEventListener('blur', () => keys.clear());
@@ -2129,7 +2228,7 @@ function setGlider(id) {
   const def = GLIDERS.find(g => g.id === id) || GLIDERS[1];
   if (glider) { scene.remove(glider.root); glider.dispose(); }
   glider = new Glider(def, S.ballast);
-  if (!S.fm[def.id]) { S.fm[def.id] = defaultModes(glider); save(); }
+  if (!S.fm[def.id] || (def.fmV && (S.fmV || {})[def.id] !== def.fmV)) { S.fm[def.id] = defaultModes(glider); S.fmV = { ...(S.fmV || {}), [def.id]: def.fmV }; save(); }
   Object.assign(glider.fmc, S.fm[def.id][S.fmIdx]);
   if ($('fmTable')) buildFmTable();
   scene.add(glider.root);
@@ -2889,18 +2988,63 @@ function onCrash() {
 // =====================================================================
 const camLook = new V3(), camPos = new V3();
 let camFov = S.fov;
+// vue pilote déplaçable : Ctrl + ↑ ↓ (vers la pente / vers l'arrière), Ctrl + ← → (le long de la crête), Pg↑ Pg↓ (monter,
+// descendre), Maj = plus vite ; ou à la souris : glisser sur la vue, molette pour la hauteur. N = revenir au pilote.
+// La position est gardée pour chaque terrain. Le planeur part toujours de la main du pilote.
+const CAMOFF = { x: 0, z: 0, h: 1.7 }, CAM_EYE = new V3();
+(function () { const o = (S.camOffs || {})[S.map]; if (o) { CAMOFF.x = o[0]; CAMOFF.z = o[1]; CAMOFF.h = o[2]; } })();
+const camMoved = () => Math.hypot(CAMOFF.x, CAMOFF.z) > 0.5 || Math.abs(CAMOFF.h - 1.7) > 0.3;
+function camEye() {
+  const x = PILOT.x + CAMOFF.x, z = PILOT.z + CAMOFF.z;
+  return CAM_EYE.set(x, Math.max(height(x, z), waterLevel(x, z)) + CAMOFF.h, z);
+}
+const CAM_KEYS = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown'];
+const camCtrl = () => keys.has('ControlLeft') || keys.has('ControlRight');
+let camSaveT = 0;
+function moveCamera(dt) {
+  if (S.cam !== 'pilote' || GAME.menu) return;
+  const c = camCtrl(), f = c ? (keys.has('ArrowUp') ? 1 : 0) - (keys.has('ArrowDown') ? 1 : 0) : 0, r = c ? (keys.has('ArrowRight') ? 1 : 0) - (keys.has('ArrowLeft') ? 1 : 0) : 0,
+    u = (keys.has('PageUp') ? 1 : 0) - (keys.has('PageDown') ? 1 : 0);
+  if (!f && !r && !u) { if (camSaveT > 0 && (camSaveT -= dt) <= 0) { S.camOffs = { ...(S.camOffs || {}), [S.map]: [CAMOFF.x, CAMOFF.z, CAMOFF.h].map(v => Math.round(v * 10) / 10) }; save(); } return; }
+  const fast = keys.has('ShiftLeft') || keys.has('ShiftRight') ? 4 : 1, v = 6 * fast * dt;
+  const d = intoWind();   // repère fixe du pilote (face à la pente) : la caméra regarde le planeur, son regard bouge sans cesse
+  CAMOFF.x += (d.x * f - d.z * r) * v; CAMOFF.z += (d.z * f + d.x * r) * v;
+  const L = Math.hypot(CAMOFF.x, CAMOFF.z); if (L > 1200) { CAMOFF.x *= 1200 / L; CAMOFF.z *= 1200 / L; }
+  CAMOFF.h = clamp(CAMOFF.h + u * 3 * fast * dt, 0.6, 80);
+  camSaveT = 0.8;
+}
+// souris : glisser sur la vue déplace la caméra au sol (vers le haut = vers la pente), la molette la monte ou la descend
+function camNudge(fw, rt, up) {
+  if (S.cam !== 'pilote' || GAME.menu) return;
+  if (!camMoved()) showMsg('Caméra déplacée', 'glisser : se déplacer · molette : hauteur · Ctrl + flèches, Pg↑ Pg↓ · N : retour au pilote', 4);
+  const d = intoWind();
+  CAMOFF.x += d.x * fw - d.z * rt; CAMOFF.z += d.z * fw + d.x * rt;
+  const L = Math.hypot(CAMOFF.x, CAMOFF.z); if (L > 1200) { CAMOFF.x *= 1200 / L; CAMOFF.z *= 1200 / L; }
+  CAMOFF.h = clamp(CAMOFF.h + up, 0.6, 80); camSaveT = 0.8;
+}
+{
+  const cv = renderer.domElement; let drag = null;
+  cv.addEventListener('pointerdown', e => { if (S.cam === 'pilote' && !GAME.menu) { drag = { x: e.clientX, y: e.clientY }; try { cv.setPointerCapture(e.pointerId); } catch (_) { } } });
+  cv.addEventListener('pointermove', e => { if (!drag) return; const k = 0.12 * (1 + CAMOFF.h / 15); camNudge((e.clientY - drag.y) * k, (e.clientX - drag.x) * k, 0); drag.x = e.clientX; drag.y = e.clientY; });
+  const end = () => { drag = null; }; cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
+  cv.addEventListener('wheel', e => { if (S.cam !== 'pilote' || GAME.menu) return; e.preventDefault(); camNudge(0, 0, -Math.sign(e.deltaY) * (1 + CAMOFF.h * 0.08)); }, { passive: false });
+  cv.addEventListener('contextmenu', e => e.preventDefault());
+}
+function camReset() { CAMOFF.x = CAMOFF.z = 0; CAMOFF.h = 1.7; S.camOffs = { ...(S.camOffs || {}), [S.map]: [0, 0, 1.7] }; save(); }
 function updateCamera(dt) {
   const gp = glider.pos;
   let fov = S.fov;
-  world.pilot.visible = S.cam !== 'pilote';
+  world.pilot.visible = S.cam !== 'pilote' || camMoved();
   if (S.cam === 'pilote') {
-    camera.position.copy(PILOT_EYE);
+    moveCamera(dt);
+    const eye = camEye(), moved = camMoved();
+    camera.position.copy(eye);
     let tgt = gp;
-    if (GAME.state === 'hand') tgt = _v1.copy(PILOT_EYE).addScaledVector(intoWind(), 60).add(new V3(0, -8, 0));
+    if (GAME.state === 'hand' && !moved) tgt = _v1.copy(PILOT_EYE).addScaledVector(intoWind(), 60).add(new V3(0, -8, 0));
     const k = 1 - Math.exp(-dt * lerp(45, 3.5, S.headLag / 100));
     camLook.lerp(tgt, k);
     camera.lookAt(camLook);
-    const dist = PILOT_EYE.distanceTo(gp), d0 = 45;
+    const dist = eye.distanceTo(gp), d0 = 45;
     if (GAME.state !== 'hand') fov = Math.max(5, S.fov / (1 + (S.zoom / 100) * 1.3 * Math.max(0, dist - d0) / d0));
   } else if (S.cam === 'poursuite') {
     const D = Math.max(3.5, glider.span * 2.6);
@@ -3050,6 +3194,7 @@ function buildMenu() {
   R('headLag', () => S.headLag, v => S.headLag = v, v => v + ' %');
   R('volume', () => S.volume, v => S.volume = v, v => v + ' %');
   const C = (id, after) => { const el = $(id); el._sync = () => el.checked = !!S[id]; el._sync(); el.onchange = () => { S[id] = el.checked; save(); if (after) after(); }; };
+  $('camResetBtn').onclick = () => camReset();
   C('thermals'); C('vario'); C('windSound'); C('showHud', applyHudVis); C('showSticks', applyHudVis); C('showThermals', syncInputs); C('autoReset');
   const st2 = $('showThermals2'); st2._sync = () => st2.checked = !!S.showThermals; st2._sync();
   st2.onchange = () => { S.showThermals = st2.checked; save(); syncInputs(); };
@@ -3661,7 +3806,7 @@ function frame(now) {
     thermalsUpdate(dt);
     const vy = GAME.state === 'flying' ? glider.vel.y : 0;
     GAME.vario = lerp(GAME.vario, vy, 1 - Math.exp(-dt / 0.45));
-    if (world.water) { const o = world.water.material.normalMap.offset; o.x += dt * 0.010; o.y += dt * 0.006; }
+    if (world.water) waterUpdate(dt);
     world.clouds.position.x += WIND.dx * S.wind * 1.6 * dt; world.clouds.position.z += WIND.dz * S.wind * 1.6 * dt;
     if (Math.abs(world.clouds.position.x) > 4000) world.clouds.position.x *= -0.98;
     if (Math.abs(world.clouds.position.z) > 4000) world.clouds.position.z *= -0.98;
@@ -3689,7 +3834,7 @@ function frame(now) {
   }
   updateCamera(dt);
   updateHUD(dt);
-  audioUpdate(dt, GAME.vario, PILOT_EYE);
+  audioUpdate(dt, GAME.vario, S.cam === 'pilote' ? CAM_EYE : PILOT_EYE);
   if (GAME.menu) { padUiT -= dt; if (padUiT <= 0) { padUiT = 0.05; updateAxesLive(); if (!!IN.pad !== $('padStatus').classList.contains('ok')) refreshPadUI(); } }
   renderer.render(scene, camera);
 }
@@ -3714,7 +3859,7 @@ setTimeout(() => {
   console.log('PenteSim prêt en', Math.round(performance.now() - tStart), 'ms');
   refreshPadUI();
   requestAnimationFrame(frame);
-  window.SIM = { get glider() { return glider; }, TARGET_X: TARGET.x, TARGET_Z: TARGET.z, WIND, AP, IA, apAtterrirMaintenant, zonesExemple, zonesCourantes, zDans, iaCharger, iaReset, apUpdate, apToggle, airAdvance, PILOT, MAP, DT, S, GAME, WB, windBase, turbAt, AIR, ROUGH, rough, WOBS, TIN, WCAL, ridgeAt, launch, toHand, height, baseHeight, TH, IN, F3F, setGlider, camera, renderer, scene, world, updateBirds, thermalsUpdate, thermalsInit, thermalLift, MAP, SP, openSpotUI, setSpotPoint, generateSpot, waterLevel };
+  window.SIM = { get glider() { return glider; }, WU, CAMOFF, camReset, GLIDERS, updateCamera, TARGET_X: TARGET.x, TARGET_Z: TARGET.z, WIND, AP, IA, apAtterrirMaintenant, zonesExemple, zonesCourantes, zDans, iaCharger, iaReset, apUpdate, apToggle, airAdvance, PILOT, MAP, DT, S, GAME, WB, windBase, turbAt, AIR, ROUGH, rough, WOBS, TIN, WCAL, ridgeAt, launch, toHand, height, baseHeight, TH, IN, F3F, setGlider, camera, renderer, scene, world, updateBirds, thermalsUpdate, thermalsInit, thermalLift, MAP, SP, openSpotUI, setSpotPoint, generateSpot, waterLevel };
 }, 30);
 </script>
 </body>
