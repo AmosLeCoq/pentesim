@@ -261,7 +261,7 @@ kbd{font:11px ui-monospace,Consolas,monospace;background:rgba(255,255,255,.1);bo
       <section id="tab-aff" class="tab">
         <div class="grid2">
           <div class="field"><label>Caméra</label><div class="seg" id="camSeg"><button data-v="pilote">Pilote (réaliste)</button><button data-v="poursuite">Poursuite</button><button data-v="fpv">FPV</button></div>
-            <p class="help" style="margin:6px 0 0">Vue pilote déplaçable : glissez sur la vue avec la souris (vers le haut = vers la pente) et la molette pour la hauteur, ou <kbd>Ctrl</kbd>+<kbd>↑</kbd><kbd>↓</kbd> vers la pente, vers l'arrière · <kbd>Ctrl</kbd>+<kbd>←</kbd><kbd>→</kbd> gauche, droite (face à la pente) · <kbd>Pg↑</kbd><kbd>Pg↓</kbd> monter, descendre · <kbd>Maj</kbd> plus vite · <kbd>N</kbd> retour au pilote. Placez-vous en bas de la pente, à une base F3F ou près de l'atterrissage ; la position est gardée pour chaque terrain. <button type="button" id="camResetBtn">Revenir au pilote</button></p></div>
+            <p class="help" style="margin:6px 0 0">Vue pilote déplaçable : glissez sur la vue avec la souris (vers le haut = vers la pente) et la molette pour la hauteur, ou <kbd>Ctrl</kbd>+<kbd>↑</kbd><kbd>↓</kbd> vers la pente, vers l'arrière · <kbd>Ctrl</kbd>+<kbd>←</kbd><kbd>→</kbd> gauche, droite (face à la pente) · <kbd>Pg↑</kbd><kbd>Pg↓</kbd> monter, descendre · <kbd>Maj</kbd> plus vite · <kbd>N</kbd> retour au pilote. Le pilote se déplace avec la vue : le planeur part de l'endroit où vous êtes (en bas de la pente, à une base F3F, près de l'atterrissage…), et l'altitude affichée est comptée depuis là. Pg↑ Pg↓ et la molette ne lèvent que la caméra. La position est gardée pour chaque terrain. <button type="button" id="camResetBtn">Revenir au décollage</button></p></div>
           <div class="field"><label>Qualité graphique (recharge)</label><div class="seg" id="qualSeg"><button data-v="haute">Haute</button><button data-v="basse">Basse</button></div></div>
           <div class="field"><label>Zoom automatique (vue pilote) <span id="zoomV"></span></label><input type="range" id="zoom" min="0" max="100" step="5"></div>
           <div class="field"><label>Champ de vision <span id="fovV"></span></label><input type="range" id="fov" min="25" max="75" step="1"></div>
@@ -546,7 +546,8 @@ if (S.map.startsWith('spot:')) {
   if (!SPOT) { if (gone && meta) S.spots = S.spots.filter(m => m !== meta); S.map = 'colline'; save(); }   // données effacées par le navigateur : on retire le lieu de la liste
 }
 const MAP = SPOT ? makeSpotMap(SPOT.meta, SPOT.data) : (MAPS[S.map] || MAPS.colline);
-const PILOT = new V3(MAP.pilot[0], 0, MAP.pilot[1]);
+const PILOT = new V3(MAP.pilot[0], 0, MAP.pilot[1]);   // pilote : il se déplace avec la vue pilote (le planeur part de sa main)
+const PILOT0 = PILOT.clone();   // décollage du terrain (fixe) : étalonnage du vent, manche à air, clairière, F3F
 const TARGET = { x: MAP.target[0], z: MAP.target[1] };
 const WATER = MAP.water;
 const waterLevel = MAP.waterAt || (() => WATER);
@@ -582,7 +583,7 @@ const LZ_DEF = Math.log(0.04);
 const Z0_CLS = [0.03, 0.9, 0.9, 0.9, 0.6, 0.002, 0.05, 0.001, 0.08, 0.0003, 0.03, 0.03, 0.5, 0.0003];   // par classe du lieu réel
 const OBS_CLS = [0, 14, 14, 14, 8, 0, 0, 0, 0, 0, 0, 0, 6, 0];
 function coverAt(x, z) {   // → [ln z0, hauteur des obstacles en m]
-  const clear = Math.hypot(x - PILOT.x, z - PILOT.z) < 25 || Math.hypot(x - TARGET.x, z - TARGET.z) < 24;   // comme les arbres dessinés
+  const clear = Math.hypot(x - PILOT0.x, z - PILOT0.z) < 25 || Math.hypot(x - TARGET.x, z - TARGET.z) < 24;   // comme les arbres dessinés
   if (MAP.real) { const c = MAP.cls(x, z) | 0; return [Math.log(Z0_CLS[c] ?? 0.03), clear ? 0 : OBS_CLS[c] || 0]; }
   if (baseHeight(x, z) < WATER + 0.3) return [Math.log(0.0003), 0];   // lac, mer
   let p = 0, lz = Math.log(0.03);
@@ -679,7 +680,7 @@ function ridgeAt(x, z, g0, hag, dx, dz) {
   RIDGE.sup = sup > 0 ? Math.min(0.9, sup) : Math.max(-0.35, sup * 0.6);   // l'air ralentit moins au pied de la pente qu'il n'accélère sur la crête
   return RIDGE;
 }
-function windCalib() { const g = surfH(PILOT.x, PILOT.z); WCAL.k = 1 / clamp(1 + ridgeAt(PILOT.x, PILOT.z, g, 20, WIND.dx, WIND.dz).sup, 0.75, 1.8); WCAL.ready = true; }
+function windCalib() { const g = surfH(PILOT0.x, PILOT0.z); WCAL.k = 1 / clamp(1 + ridgeAt(PILOT0.x, PILOT0.z, g, 20, WIND.dx, WIND.dz).sup, 0.75, 1.8); WCAL.ready = true; }
 const WB = { x: 0, y: 0, z: 0, lee: 0, hag: 0, zd: 0, z0: 0.03, prof: 1, dx: 0, dz: -1, gust: 1, turbA: 0, sig: [0, 0, 0], speedup: 0, lift: 0 };
 function windBase(x, y, z) {
   const W = S.wind * WCAL.k, g0 = surfH(x, z), hag = Math.max(0.3, y - g0), ax = WIND.dx, az = WIND.dz;
@@ -911,7 +912,7 @@ const GLIDERS = [
   {
     id: 'flamingo', name: 'Flamingo 2006 (Tangent / Graupner) 2,85 m', cat: 'Pente / thermique · 4 volets', tailName: 'empennage en T, profondeur monobloc',
     desc: "Planeur 4 volets de Tangent Modelltechnik (Graupner) : 2,85 m, 55 dm², 2,65 kg, fuselage blanc de 1,33 m, profil HQ/W 2,5/10, saumons elliptiques, empennage en T à profondeur monobloc (centrage 92 mm, calage +1°). Polyvalent : thermique, pente, voltige douce ; se pose en butterfly.",
-    mass: 2.65, margin: 0.09, crashV: 4, crashSpeed: 19, diff: 0.4, trimSpeed: 11, launch: 'main', fmV: 1,
+    mass: 2.65, margin: 0.09, crashV: 4, crashSpeed: 19, diff: 0.4, trimSpeed: 11, launch: 'main', fmV: 2,
     fmDef: [{ camF: -1.5, camA: -1 }, { snap: 2 }, { camF: 4, camA: 2, snap: 3 }],
     paint: { finText: 'FLAMINGO', finTextColor: '#ffffff', top: 0xffffff, bottom: 0xffffff, fin: 0xe6007e,
       bands: [{ a: 0.84, b: 1.01, top: 0xe6007e, bot: 0xe6007e }, { a: 0.42, b: 0.48, bot: 0xe6007e, slant: 0.3 }, { a: 0.66, b: 0.70, top: 0xe6007e }],
@@ -920,12 +921,12 @@ const GLIDERS = [
     wing: { root: [0, 0, 0], inc: 1.0, sections: [
       { span: 0.62, c0: 0.235, c1: 0.218, sweep: 0.8, dih: 2.2, twist: 0, ctrl: 'flap', cf: 0.24 },
       { span: 0.58, c0: 0.218, c1: 0.168, sweep: 1.5, dih: 2.2, twist: -1.0, ctrl: 'ail', cf: 0.24 },
-      { span: 0.225, c0: 0.168, round: true, dih: 2.2, twist: -1.5, ctrl: 'ail', cf: 0.24 }] },
-    stab: { root: [-0.86, 0.248, 0], sections: [
+      { span: 0.225, c0: 0.168, round: true, dih: 7, twist: -1.5, ctrl: 'ail', cf: 0.24 }] },   // saumons elliptiques relevés
+    stab: { root: [-0.853, 0.249, 0], sections: [
       { span: 0.21, c0: 0.115, c1: 0.095, sweep: 8, dih: 0, ctrl: 'ele', cf: 1.0, am: true },
       { span: 0.07, c0: 0.095, round: true, ctrl: 'ele', cf: 1.0, am: true }] },
-    fin: { root: [-0.74, 0.014, 0], sections: [{ span: 0.235, c0: 0.20, c1: 0.125, sweep: 27, ctrl: 'rud', cf: 0.40 }] },
-    fuse: { color: 0xf8f8f6, canopy: [0.30, 0.15], bulge: 0.012, st: [
+    fin: { root: [-0.70, 0.004, 0], sections: [{ span: 0.245, c0: 0.21, c1: 0.12, sweep: 33, ctrl: 'rud', cf: 0.42 }] },   // dérive en flèche, gouverne jusqu'au bas de la poutre
+    fuse: { color: 0xf8f8f6, canopy: [0.375, 0.02], canopyColor: 0x15171b, bulge: 0.010, st: [
       [0.400, 0.002, 0.002, -0.018], [0.393, 0.010, 0.011, -0.018], [0.378, 0.018, 0.020, -0.017], [0.345, 0.026, 0.029, -0.015],
       [0.270, 0.033, 0.037, -0.013], [0.150, 0.036, 0.041, -0.012], [0.020, 0.035, 0.040, -0.013], [-0.090, 0.030, 0.033, -0.013],
       [-0.210, 0.021, 0.022, -0.008], [-0.330, 0.014, 0.014, -0.002], [-0.560, 0.011, 0.011, 0.004], [-0.800, 0.0095, 0.0095, 0.009],
@@ -995,25 +996,35 @@ const GLIDERS = [
     rates: { ail: 16, ele: 9, rud: 15, crowAil: 22, crowFlap: 0, crowEle: 0, flapAil: 0 }
   },
   {
-    id: 'fish', name: 'Le Fish (Steve Lange) 1,5 m', cat: 'Pente · voltige 3 axes', tailName: 'empennage classique, fuselage « poisson »',
-    desc: "Le planeur de voltige de pente par excellence, d'après les plans de Steve Lange : 1,50 m, 28 dm², 1 kg en construction classique, profil SB96V, bord d'attaque droit, flaperons pleine envergure avec snap-flap dans les deux sens, grande dérive et fuselage haut à flancs plats pour la tranche, les déclenchés et les tumbles.",
+    id: 'fish', name: 'Le Fish (Steve Lange) 1,5 m', cat: 'Pente · voltige 3 axes', tailName: 'stabilisateur monobloc « Madstab », grande dérive',
+    desc: "Le planeur de voltige de pente par excellence, d'après les plans de Steve Lange : 1,50 m, 28 dm², 1 kg en construction classique, profil SB96V, aile trapèze à bord d'attaque droit et saumons carrés, flaperons pleine envergure avec snap-flap dans les deux sens, stabilisateur monobloc, très grande dérive et fuselage « poisson » de 18 cm de haut à flancs plats pour la tranche, les déclenchés et les tumbles.",
     mass: 1.0, margin: 0.05, crashV: 6, crashSpeed: 24, diff: 0.1, trimSpeed: 12, launch: 'main',
-    snap2: true, fmV: 2, fmDef: [{ camA: -1.5, snap: 3 }, { snap: 5 }, { camA: 3, snap: 5 }],
+    snap2: true, fmV: 3, fmDef: [{ camA: -1.5, snap: 3 }, { snap: 5 }, { camA: 3, snap: 5 }],
     paint: { finText: 'FISH', finTextColor: '#111111', top: 0xe8202a, bottom: 0xffffff, fin: 0xe8202a,
       finBands: [{ a: 0.55, b: 0.68, top: 0xffffff, bot: 0xffffff }, { a: 0.68, b: 0.74, top: 0x111111, bot: 0x111111 }],
       bands: [{ a: 0.40, b: 0.47, top: 0xffffff }, { a: 0.47, b: 0.50, top: 0x111111 }, { a: 0.86, b: 1.01, top: 0xffd400, bot: 0xe8202a },
         { a: 0.20, b: 0.30, bot: 0x111111, slant: 0.5 }, { a: 0.55, b: 0.65, bot: 0xe8202a, slant: 0.5 }],
       tail: { top: 0xe8202a, bottom: 0xffffff, bands: [{ a: 0.80, b: 1.01, top: 0xffd400, bot: 0xe8202a }] } },
     airfoil: { a0: 0, clmax: 1.08, clmin: 1.05, cd0: 0.0105, cm0: 0, e: 0.88, th: 0.10, cam: 0 },
+    // aile trapèze à bord d'attaque droit et saumons carrés : 229 → 152 mm, ailerons de 50 mm de corde sur toute l'envergure
     wing: { root: [0, 0, 0], inc: 0, sections: [
-      { span: 0.55, c0: 0.215, c1: 0.185, sweep: 0, dih: 0.5, twist: 0, ctrl: 'ail', cf: 0.27 },
-      { span: 0.20, c0: 0.185, round: true, dih: 0.5, twist: 0, ctrl: 'ail', cf: 0.27 }] },
-    stab: { root: [-0.60, 0.02, 0], sections: [{ span: 0.20, c0: 0.13, c1: 0.11, sweep: 4, dih: 0, ctrl: 'ele', cf: 0.45 }, { span: 0.06, c0: 0.11, round: true, ctrl: 'ele', cf: 0.45 }] },
-    fin: { root: [-0.56, 0.024, 0], sections: [{ span: 0.17, c0: 0.20, c1: 0.12, sweep: 25, ctrl: 'rud', cf: 0.5 }] },
-    fuse: { color: 0xe8202a, sq: 4.5, noseTo: 0.25, noseColor: 0xffd400, canopy: [0.24, 0.06], bulge: 0.01, st: [
-      [0.300, 0.004, 0.006, -0.005], [0.285, 0.012, 0.022, -0.008], [0.250, 0.018, 0.038, -0.010], [0.180, 0.022, 0.052, -0.012],
-      [0.080, 0.023, 0.060, -0.014], [-0.020, 0.022, 0.060, -0.015], [-0.150, 0.019, 0.050, -0.012], [-0.300, 0.015, 0.038, -0.006],
-      [-0.450, 0.012, 0.028, 0.000], [-0.600, 0.009, 0.020, 0.004], [-0.690, 0.006, 0.014, 0.006], [-0.710, 0.002, 0.004, 0.006]] },
+      { span: 0.40, c0: 0.229, c1: 0.188, sweep: 0, dih: 0, twist: 0, ctrl: 'ail', cf: 0.24 },
+      { span: 0.35, c0: 0.188, c1: 0.152, sweep: 0, dih: 0, twist: 0, ctrl: 'ail', cf: 0.30 }] },
+    // « Madstab » : stabilisateur monobloc en flèche, posé sur la poutre, 460 mm d'envergure
+    stab: { root: [-0.536, 0.034, 0], sections: [{ span: 0.215, c0: 0.155, c1: 0.075, sweep: 7, dih: 0, ctrl: 'ele', cf: 1.0, am: true }] },
+    // grande dérive arrondie de 264 mm : la gouverne descend sous la poutre
+    fin: { root: [-0.585, -0.050, 0], sections: [
+      { span: 0.085, c0: 0.115, c1: 0.232, sweep: -48, ctrl: 'rud', cf: 0.5 },
+      { span: 0.150, c0: 0.232, c1: 0.115, sweep: 31, ctrl: 'rud', cf: 0.47 },
+      { span: 0.022, c0: 0.115, c1: 0.085, sweep: 45, ctrl: 'rud', cf: 0.55 },   // sommet arrondi (deux pans très en flèche)
+      { span: 0.014, c0: 0.085, c1: 0.035, sweep: 68, ctrl: 'rud', cf: 0.6 }] },
+    // fuselage « poisson » à flancs plats : 177 mm de haut, 44 mm de large, aile médiane
+    fuse: { color: 0xe8202a, sq: 5, noseTo: 0.235, noseColor: 0xffd400, canopy: [0.215, -0.07], bulge: 0.004, st: [
+      [0.284, 0.002, 0.004, 0.006], [0.276, 0.010, 0.020, 0.003], [0.264, 0.015, 0.033, 0.002], [0.221, 0.020, 0.055, 0.001],
+      [0.158, 0.022, 0.077, 0.002], [0.095, 0.022, 0.086, 0.003], [0.024, 0.022, 0.086, 0.001], [-0.055, 0.022, 0.080, 0.001],
+      [-0.134, 0.021, 0.070, 0.003], [-0.213, 0.020, 0.057, 0.010], [-0.292, 0.019, 0.043, 0.016], [-0.371, 0.017, 0.030, 0.021],
+      [-0.449, 0.014, 0.020, 0.024], [-0.489, 0.012, 0.016, 0.024], [-0.615, 0.009, 0.014, 0.022], [-0.690, 0.007, 0.010, 0.020],
+      [-0.717, 0.002, 0.003, 0.020]] },
     rates: { ail: 32, ele: 22, rud: 35, crowAil: 25, crowFlap: 0, crowEle: 0, flapAil: 0 }
   }
 ];
@@ -1975,7 +1986,7 @@ function buildWorld() {
   world.sockPos = new V3(wsx, wsh + 4.1, wsz);
   // pilote (visible hors vue pilote)
   const pilotM = new THREE.Mesh(new THREE.CapsuleGeometry(0.22, 1.25, 4, 10), new THREE.MeshStandardMaterial({ color: 0x2f6fb5, roughness: 0.7 }));
-  pilotM.position.set(PILOT.x, PILOT.y - 1.7 + 0.85, PILOT.z); pilotM.castShadow = true; scene.add(pilotM); world.pilot = pilotM;
+  pilotM.position.set(PILOT.x, PILOT.y + 0.85, PILOT.z); pilotM.castShadow = true; scene.add(pilotM); world.pilot = pilotM;
   // cible d'atterrissage
   const tg = new THREE.Group();
   [[0, 0.5, 0xff6a00], [1.8, 2.1, 0xffffff], [4.8, 5.1, 0xffffff], [9.8, 10.1, 0xffffff], [14.8, 15.2, 0xff6a00]].forEach(([a, b, c]) => tg.add(groundRing(TARGET.x, TARGET.z, a, b, c)));
@@ -2128,8 +2139,8 @@ addEventListener('keydown', e => {
   else if (e.code === 'KeyI') apToggle();
   else if (e.code === 'KeyL') apAtterrirMaintenant();
   else if (e.code === 'KeyH') { S.showHud = !S.showHud; save(); applyHudVis(); }
-  else if (e.code === 'KeyN' && S.cam === 'pilote') { camReset(); showMsg('Vue pilote', 'caméra revenue au pilote', 1.5); }
-  else if (CAM_KEYS.includes(e.code) && (camCtrl() || e.code.startsWith('Page')) && S.cam === 'pilote' && !camMoved()) showMsg('Caméra déplacée', 'Ctrl + ↑ ↓ : vers la pente, vers l’arrière · Ctrl + ← → : gauche, droite · Pg↑ Pg↓ : monter, descendre · Maj : vite · N : retour au pilote', 4);
+  else if (e.code === 'KeyN' && S.cam === 'pilote') { camReset(); showMsg('Vue pilote', 'retour au décollage', 1.5); }
+  else if (CAM_KEYS.includes(e.code) && (camCtrl() || e.code.startsWith('Page')) && S.cam === 'pilote' && !camMoved() && Math.hypot(CAMOFF.x, CAMOFF.z) < 0.5) showMsg('Pilote déplacé', 'le planeur partira d’ici · Ctrl + ↑ ↓ : vers la pente, vers l’arrière · Ctrl + ← → : gauche, droite · Pg↑ Pg↓ : caméra plus haut, plus bas · Maj : vite · N : retour au décollage', 4);
 });
 addEventListener('keyup', e => keys.delete(e.code));
 addEventListener('blur', () => keys.clear());
@@ -2993,10 +3004,16 @@ let camFov = S.fov;
 // La position est gardée pour chaque terrain. Le planeur part toujours de la main du pilote.
 const CAMOFF = { x: 0, z: 0, h: 1.7 }, CAM_EYE = new V3();
 (function () { const o = (S.camOffs || {})[S.map]; if (o) { CAMOFF.x = o[0]; CAMOFF.z = o[1]; CAMOFF.h = o[2]; } })();
-const camMoved = () => Math.hypot(CAMOFF.x, CAMOFF.z) > 0.5 || Math.abs(CAMOFF.h - 1.7) > 0.3;
+const camMoved = () => Math.abs(CAMOFF.h - 1.7) > 0.3;   // caméra levée au-dessus des yeux du pilote
 function camEye() {
-  const x = PILOT.x + CAMOFF.x, z = PILOT.z + CAMOFF.z;
+  const x = PILOT0.x + CAMOFF.x, z = PILOT0.z + CAMOFF.z;
   return CAM_EYE.set(x, Math.max(height(x, z), waterLevel(x, z)) + CAMOFF.h, z);
+}
+// le pilote se tient sous la caméra : le planeur part de là, l'altitude et la distance affichées sont comptées depuis là
+function applyPilotPos() {
+  const x = PILOT0.x + CAMOFF.x, z = PILOT0.z + CAMOFF.z, g = Math.max(height(x, z), waterLevel(x, z));
+  PILOT.set(x, g, z); PILOT_EYE.set(x, g + 1.7, z);
+  if (world.pilot) world.pilot.position.set(x, g + 0.85, z);
 }
 const CAM_KEYS = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown'];
 const camCtrl = () => keys.has('ControlLeft') || keys.has('ControlRight');
@@ -3011,16 +3028,16 @@ function moveCamera(dt) {
   CAMOFF.x += (d.x * f - d.z * r) * v; CAMOFF.z += (d.z * f + d.x * r) * v;
   const L = Math.hypot(CAMOFF.x, CAMOFF.z); if (L > 1200) { CAMOFF.x *= 1200 / L; CAMOFF.z *= 1200 / L; }
   CAMOFF.h = clamp(CAMOFF.h + u * 3 * fast * dt, 0.6, 80);
-  camSaveT = 0.8;
+  camSaveT = 0.8; applyPilotPos();
 }
 // souris : glisser sur la vue déplace la caméra au sol (vers le haut = vers la pente), la molette la monte ou la descend
 function camNudge(fw, rt, up) {
   if (S.cam !== 'pilote' || GAME.menu) return;
-  if (!camMoved()) showMsg('Caméra déplacée', 'glisser : se déplacer · molette : hauteur · Ctrl + flèches, Pg↑ Pg↓ · N : retour au pilote', 4);
+  if (!camMoved() && Math.hypot(CAMOFF.x, CAMOFF.z) < 0.5) showMsg('Pilote déplacé', 'le planeur partira d’ici · glisser : se déplacer · molette : hauteur · Ctrl + flèches, Pg↑ Pg↓ · N : retour au décollage', 4);
   const d = intoWind();
   CAMOFF.x += d.x * fw - d.z * rt; CAMOFF.z += d.z * fw + d.x * rt;
   const L = Math.hypot(CAMOFF.x, CAMOFF.z); if (L > 1200) { CAMOFF.x *= 1200 / L; CAMOFF.z *= 1200 / L; }
-  CAMOFF.h = clamp(CAMOFF.h + up, 0.6, 80); camSaveT = 0.8;
+  CAMOFF.h = clamp(CAMOFF.h + up, 0.6, 80); camSaveT = 0.8; applyPilotPos();
 }
 {
   const cv = renderer.domElement; let drag = null;
@@ -3030,7 +3047,7 @@ function camNudge(fw, rt, up) {
   cv.addEventListener('wheel', e => { if (S.cam !== 'pilote' || GAME.menu) return; e.preventDefault(); camNudge(0, 0, -Math.sign(e.deltaY) * (1 + CAMOFF.h * 0.08)); }, { passive: false });
   cv.addEventListener('contextmenu', e => e.preventDefault());
 }
-function camReset() { CAMOFF.x = CAMOFF.z = 0; CAMOFF.h = 1.7; S.camOffs = { ...(S.camOffs || {}), [S.map]: [0, 0, 1.7] }; save(); }
+function camReset() { CAMOFF.x = CAMOFF.z = 0; CAMOFF.h = 1.7; S.camOffs = { ...(S.camOffs || {}), [S.map]: [0, 0, 1.7] }; save(); applyPilotPos(); }
 function updateCamera(dt) {
   const gp = glider.pos;
   let fov = S.fov;
@@ -3846,9 +3863,11 @@ setTimeout(() => {
   const tStart = performance.now();
   PILOT.y = height(PILOT.x, PILOT.z);
   PILOT_EYE.set(PILOT.x, PILOT.y + 1.7, PILOT.z);
+  PILOT0.copy(PILOT);
   setSun();
   const tR = performance.now(); roughInit(); windCalib(); console.log('Rugosité du sol :', Math.round(performance.now() - tR), 'ms · vent au large = vent au décollage ×', WCAL.k.toFixed(2));
   buildWorld();
+  applyPilotPos();
   thermalsInit();
   buildMenu();
   syncInputs();
@@ -3859,7 +3878,7 @@ setTimeout(() => {
   console.log('PenteSim prêt en', Math.round(performance.now() - tStart), 'ms');
   refreshPadUI();
   requestAnimationFrame(frame);
-  window.SIM = { get glider() { return glider; }, WU, CAMOFF, camReset, GLIDERS, updateCamera, TARGET_X: TARGET.x, TARGET_Z: TARGET.z, WIND, AP, IA, apAtterrirMaintenant, zonesExemple, zonesCourantes, zDans, iaCharger, iaReset, apUpdate, apToggle, airAdvance, PILOT, MAP, DT, S, GAME, WB, windBase, turbAt, AIR, ROUGH, rough, WOBS, TIN, WCAL, ridgeAt, launch, toHand, height, baseHeight, TH, IN, F3F, setGlider, camera, renderer, scene, world, updateBirds, thermalsUpdate, thermalsInit, thermalLift, MAP, SP, openSpotUI, setSpotPoint, generateSpot, waterLevel };
+  window.SIM = { get glider() { return glider; }, PILOT0, PILOT_EYE, applyPilotPos, WU, CAMOFF, camReset, GLIDERS, updateCamera, TARGET_X: TARGET.x, TARGET_Z: TARGET.z, WIND, AP, IA, apAtterrirMaintenant, zonesExemple, zonesCourantes, zDans, iaCharger, iaReset, apUpdate, apToggle, airAdvance, PILOT, MAP, DT, S, GAME, WB, windBase, turbAt, AIR, ROUGH, rough, WOBS, TIN, WCAL, ridgeAt, launch, toHand, height, baseHeight, TH, IN, F3F, setGlider, camera, renderer, scene, world, updateBirds, thermalsUpdate, thermalsInit, thermalLift, MAP, SP, openSpotUI, setSpotPoint, generateSpot, waterLevel };
 }, 30);
 </script>
 </body>
